@@ -126,6 +126,36 @@
     "value": 260,
     "text": "Text Size (px)"
   },
+  "textAnimMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Text Animation",
+    "items": [
+      "Scan Sweep",
+      "ctOS Decode",
+      "Typewriter",
+      "Glitch Flicker",
+      "Breach Dissolve",
+      "Pulse",
+      "Off"
+    ]
+  },
+  "textAnimInterval": {
+    "type": "slider",
+    "min": 2,
+    "max": 15,
+    "step": 1,
+    "value": 6,
+    "text": "Text Anim Interval (s)"
+  },
+  "textAnimSpeed": {
+    "type": "slider",
+    "min": 0.4,
+    "max": 3.0,
+    "step": 0.1,
+    "value": 1.0,
+    "text": "Text Anim Speed (x)"
+  },
   "btnPulse": {
     "type": "button",
     "value": "Trigger Pulse",
