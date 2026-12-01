@@ -270,16 +270,16 @@
       <input type="range" id="optTextAnimSpeed" min="0.4" max="3.0" step="0.1" value="1.0" />
     </div>
     <div class="ctrl-actions">
+      <button id="btnPulse">Pulse</button>
       <button id="btnInvert">Invert</button>
-      <button id="btnGlitch">Glitch</button>
       <button id="btnExport">Save 1440p PNG</button>
     </div>
     <div class="hint">
-      <b>Mouse:</b> Hover, Left/Right Trace, 3x/L+R Invert, Middle Glitch, Hold Upload<br />
+      <b>Mouse:</b> Hover, Left/Right Trace, 2x Triangulate, 3x/L+R Invert, Hold Upload<br />
       <b>Keyboard Only:</b><br />
       Arrows (Shift=Fast): Move Cursor &amp; Hover<br />
-      Space/Enter: Left Trace | C: Cyan Trace<br />
-      I: Invert | G: Glitch | Hold H: Hack Upload | S: Menu
+      Space/Enter: Left Trace | C: Cyan Trace | T: Triangulate<br />
+      I: Invert | Hold H: Hack Upload | P: Pulse | S: Menu
     </div>
   </div>
 
@@ -386,19 +386,11 @@
       let edges = [];
       let subTris = [];
       let subEdges = [];
+      let pulses = [];
       let traces = [];
+      let triangulations = [];
       let invertWaves = [];
       let nextInvertWaveId = 1;
-
-      const glitchState = {
-        x: 0,
-        y: 0,
-        start: 0,
-        until: 0,
-        lastTick: 0,
-        lit: [],
-        invertedTris: [],
-      };
 
       const bootState = {
         active: false,
@@ -540,16 +532,14 @@
         playTone(62, 28, 0.45, "sine", 0.32 * intensity, 0.015);
       }
 
-      function sfxGlitch() {
-        let hold = 0;
-        playFilteredNoise(0.18, 1400, 1.4, 0.24, (data) => {
-          for (let i = 0; i < data.length; i++) {
-            if (i % 20 === 0) hold = Math.random() * 2 - 1;
-            data[i] = hold * (1 - i / data.length);
-          }
-        });
-        playTone(145, 72, 0.16, "sawtooth", 0.18);
-        sfxLightningStrike(0.85);
+      function sfxTriangulationSweep() {
+        playTone(360, 1080, 0.36, "sawtooth", 0.10);
+      }
+
+      function sfxTriangulationLock() {
+        playTone(1360, 1840, 0.09, "triangle", 0.24, 0);
+        playTone(1840, 1840, 0.11, "sine", 0.20, 0.055);
+        sfxLightningStrike(1.0);
       }
 
       function sfxUploadStep(step) {
@@ -683,16 +673,6 @@
           maxHops: 3 + Math.floor(Math.random() * 4), // 3–6 hexagons
           fadeMs: 360,
         });
-      }
-
-      function triggerGlitch(x, y) {
-        const now = performance.now();
-        glitchState.x = x;
-        glitchState.y = y;
-        glitchState.start = now;
-        glitchState.until = now + 900;
-        glitchState.lastTick = 0;
-        sfxGlitch();
       }
 
       const pointer = {
@@ -1069,6 +1049,17 @@
         }
       }
 
+      function triggerPulse(x, y, side = "both") {
+        pulses.push({
+          x,
+          y,
+          side,
+          start: performance.now(),
+          speed: 2.0, // px per ms for instant-feeling wave sweep
+          maxR: Math.hypot(width, height),
+        });
+      }
+
       function findClosestHex(x, y) {
         let best = null;
         let bestDistSq = Infinity;
@@ -1123,6 +1114,37 @@
           sfxCircuitTrace(side);
         }
         return traceObj;
+      }
+
+      function triggerTriangulation(x, y) {
+        sfxTriangulationSweep();
+        const corners = [
+          { x: 0, y: 0 },
+          { x: width, y: 0 },
+          { x: width, y: height },
+          { x: 0, y: height },
+        ];
+        const beams = corners.map((c) => {
+          const dx = x - c.x;
+          const dy = y - c.y;
+          const len = Math.hypot(dx, dy) || 1;
+          return {
+            sx: c.x,
+            sy: c.y,
+            dx: dx / len,
+            dy: dy / len,
+            len,
+          };
+        });
+
+        triangulations.push({
+          x,
+          y,
+          start: performance.now(),
+          arriveMs: 380,
+          impacted: false,
+          beams,
+        });
       }
 
       function applyUploadWheel(now) {
@@ -1239,80 +1261,27 @@
           handleHover(now);
         }
 
-        // Process Middle-Click ctOS Digital Glitch / Scramble (multi-phase breach)
-        if (now < glitchState.until) {
-          const progress = (now - glitchState.start) / (glitchState.until - glitchState.start);
-          const power = 1 - progress * progress; // Strong at impact, tapers smoothly
+        // Process active click pulses
+        for (let p = pulses.length - 1; p >= 0; p--) {
+          const pulse = pulses[p];
+          const elapsed = now - pulse.start;
+          const radius = elapsed * pulse.speed;
+          const band = config.hexRadius * 1.1;
 
-          if (now - glitchState.lastTick > 34) {
-            glitchState.lastTick = now;
+          for (let i = 0; i < hexagons.length; i++) {
+            const hex = hexagons[i];
+            if (pulse.side === "left" && hex.cx > pulse.x) continue;
+            if (pulse.side === "right" && hex.cx < pulse.x) continue;
 
-            // Restore previously inverted glitch blocks
-            const baseInv = isInverted ? 1 : 0;
-            for (let i = 0; i < glitchState.invertedTris.length; i++) {
-              glitchState.invertedTris[i].invertTarget = baseInv;
-            }
-            glitchState.invertedTris = [];
-            glitchState.lit = [];
-
-            const clusterR = config.hexRadius * 4.5;
-            // 2-3 horizontal digital tear bands slicing across the screen
-            const bandCount = progress < 0.7 ? 3 : 1;
-            const bands = [];
-            for (let b = 0; b < bandCount; b++) {
-              bands.push({
-                y: Math.random() * height,
-                halfH: config.hexRadius * (0.45 + Math.random() * 0.75),
-              });
-            }
-
-            for (let i = 0; i < hexagons.length; i++) {
-              const hex = hexagons[i];
-              const dist = Math.hypot(hex.cx - glitchState.x, hex.cy - glitchState.y);
-
-              let inBand = false;
-              for (let b = 0; b < bands.length; b++) {
-                if (Math.abs(hex.cy - bands[b].y) <= bands[b].halfH) {
-                  inBand = true;
-                  break;
-                }
-              }
-
-              const chance = (inBand ? 0.52 : dist < clusterR ? 0.45 : 0.1) * power;
-              if (Math.random() < chance) {
-                const wholeHex = Math.random() < 0.45;
-                const invertFlash = progress < 0.75 && Math.random() < 0.28;
-
-                for (let j = 0; j < 6; j++) {
-                  if (wholeHex || Math.random() < 0.55) {
-                    const tri = hex.tris[j];
-                    const intensity = 0.65 + Math.random() * 0.35;
-                    // Snap value immediately for crisp digital hard-cuts
-                    tri.value = Math.max(tri.value, intensity);
-                    glitchState.lit.push({ tri, intensity });
-
-                    if (invertFlash) {
-                      tri.inverted = baseInv ? 0 : 1;
-                      tri.invertTarget = baseInv;
-                      glitchState.invertedTris.push(tri);
-                    }
-                  }
-                }
-              }
+            const dist = Math.hypot(hex.cx - pulse.x, hex.cy - pulse.y);
+            if (Math.abs(dist - radius) < band) {
+              activateHex(hex, now, pulse.intensity || 0.95, 0, true);
             }
           }
 
-          for (let i = 0; i < glitchState.lit.length; i++) {
-            const item = glitchState.lit[i];
-            item.tri.triggerAt = now;
-            item.tri.target = Math.max(item.tri.target, item.intensity);
+          if (radius > pulse.maxR) {
+            pulses.splice(p, 1);
           }
-        } else if (glitchState.invertedTris.length > 0) {
-          const baseInv = isInverted ? 1 : 0;
-          for (let i = 0; i < glitchState.invertedTris.length; i++) {
-            glitchState.invertedTris[i].invertTarget = baseInv;
-          }
-          glitchState.invertedTris = [];
         }
 
         // Ambient ctOS Network Heartbeat & Autonomous Hubs (idle life)
@@ -1333,9 +1302,26 @@
           // Idle Surveillance Mode (after 15s without input)
           if (now - lastInputAt >= 15000 && now >= nextIdleSweepAt) {
             nextIdleSweepAt = now + 3800 + Math.random() * 1800;
-            const rx = width * (0.2 + Math.random() * 0.6);
-            const ry = height * (0.2 + Math.random() * 0.6);
-            triggerCircuitTrace(rx, ry, Math.random() < 0.5 ? "left" : "right");
+            if (Math.random() < 0.5) {
+              // Slow radar sweep from a random hub or screen center
+              const hub = networkHubs.length > 0
+                ? networkHubs[Math.floor(Math.random() * networkHubs.length)].hex
+                : null;
+              pulses.push({
+                x: hub ? hub.cx : width * 0.5,
+                y: hub ? hub.cy : height * 0.5,
+                side: "both",
+                start: now,
+                speed: 0.72,
+                intensity: 0.45,
+                maxR: Math.hypot(width, height),
+              });
+            } else {
+              // Mini circuit trace from a random visible point
+              const rx = width * (0.2 + Math.random() * 0.6);
+              const ry = height * (0.2 + Math.random() * 0.6);
+              triggerCircuitTrace(rx, ry, Math.random() < 0.5 ? "left" : "right");
+            }
           }
 
           for (let i = 0; i < networkHubs.length; i++) {
@@ -1415,6 +1401,45 @@
 
           if (tr.heads.length === 0 && !anyAlive) {
             traces.splice(t, 1);
+          }
+        }
+
+        // Process Surveillance Triangulation (Corner Lock-On)
+        const beamHalfW = config.hexRadius * 0.72;
+        const beamTrailLen = config.hexRadius * 3.4;
+        for (let t = triangulations.length - 1; t >= 0; t--) {
+          const triObj = triangulations[t];
+          const elapsed = now - triObj.start;
+          const progress = Math.min(1, elapsed / triObj.arriveMs);
+
+          for (let b = 0; b < triObj.beams.length; b++) {
+            const beam = triObj.beams[b];
+            const headDist = progress * beam.len;
+            const tailDist = Math.max(0, headDist - beamTrailLen);
+
+            for (let i = 0; i < hexagons.length; i++) {
+              const hex = hexagons[i];
+              const vx = hex.cx - beam.sx;
+              const vy = hex.cy - beam.sy;
+              const proj = vx * beam.dx + vy * beam.dy;
+
+              if (proj >= tailDist - config.hexRadius * 0.5 && proj <= headDist + config.hexRadius * 0.5) {
+                const perp = Math.abs(vx * -beam.dy + vy * beam.dx);
+                if (perp <= beamHalfW) {
+                  const alongFade = Math.max(0.45, 1 - (headDist - proj) / beamTrailLen);
+                  activateHex(hex, now, alongFade, 0, true);
+                }
+              }
+            }
+          }
+
+          if (progress >= 1 && !triObj.impacted) {
+            triObj.impacted = true;
+            const lockHex = findClosestHex(triObj.x, triObj.y);
+            if (lockHex) activateHex(lockHex, now, 1, 0, true);
+            sfxTriangulationLock();
+            triggerPulse(triObj.x, triObj.y, "both");
+            triangulations.splice(t, 1);
           }
         }
 
@@ -1500,7 +1525,6 @@
         const rainColHalfW = config.hexRadius * 0.45;
         if (rainActive) {
           const R = config.hexRadius;
-          const glitchNow = now < glitchState.until;
           for (let s = 0; s < matrixStreams.length; s++) {
             const st = matrixStreams[s];
 
@@ -1514,9 +1538,15 @@
             }
             st.x += (targetX - st.x) * 0.22;
 
-            // Surge faster during glitch
-            if (glitchNow) {
-              st.surge = Math.max(st.surge, 0.9);
+            // Surge faster when hit by a click wave
+            for (let p = 0; p < pulses.length; p++) {
+              const pulse = pulses[p];
+              const pr = (now - pulse.start) * pulse.speed;
+              const d = Math.hypot(st.x - pulse.x, st.y - pulse.y);
+              if (Math.abs(d - pr) < R * 1.4) {
+                st.surge = 1;
+                break;
+              }
             }
             st.surge *= 0.94;
 
@@ -1733,6 +1763,7 @@
         interaction.lastClickButton = -1;
         interaction.clickStreak = 0;
         clearPaintedArea();
+        pulses = [];
         invertWaves.push({
           id: nextInvertWaveId++,
           x,
@@ -1808,10 +1839,6 @@
           triggerInvertWave(x, y);
           return;
         }
-        if (e.button === 0 && e.ctrlKey) {
-          triggerGlitch(x, y);
-          return;
-        }
 
         // Cheat code: Left + Right mouse buttons pressed together swaps Black <-> White
         if (checkInvertCombo(e)) return;
@@ -1834,8 +1861,12 @@
           traces = [];
           triggerInvertWave(x, y);
           return;
+        } else if (interaction.clickStreak === 2) {
+          traces = [];
+          triggerTriangulation(x, y);
+        } else {
+          triggerCircuitTrace(x, y, traceSide);
         }
-        triggerCircuitTrace(x, y, traceSide);
 
         clearTimeout(interaction.holdTimer);
         interaction.holdTimer = setTimeout(startHold, 120);
@@ -1847,11 +1878,6 @@
         nextIdleSweepAt = 0;
         if (config.soundEnabled) ensureAudio();
         if (e.target && e.target.closest && e.target.closest("#controls")) return;
-        if (e.button === 1) {
-          e.preventDefault();
-          triggerGlitch(e.clientX, e.clientY);
-          return;
-        }
         if (checkInvertCombo(e)) return;
         if (performance.now() - lastPtrDownAt > 16 || e.button !== lastPtrDownBtn) {
           handleInputDown(e);
@@ -1899,8 +1925,9 @@
           clearPaintedArea();
           lastUploadSoundStep = -1;
           if (holdElapsed >= 850) {
-            // Node Compromised dual circuit traces
+            // Node Compromised shockwave + dual circuit traces
             sfxUploadComplete();
+            triggerPulse(pointer.x, pointer.y, "both");
             triggerCircuitTrace(pointer.x, pointer.y, "left");
             triggerCircuitTrace(pointer.x, pointer.y, "right");
           }
@@ -1974,12 +2001,12 @@
       }
 
       function applySetting(name, val, fromLively = false) {
-        if (name === "btnInvert") {
-          triggerInvertWave(width / 2, height / 2);
+        if (name === "btnPulse") {
+          triggerPulse(width / 2, height / 2);
           return;
         }
-        if (name === "btnGlitch") {
-          triggerGlitch(width / 2, height / 2);
+        if (name === "btnInvert") {
+          triggerInvertWave(width / 2, height / 2);
           return;
         }
         const s = SETTINGS[name];
@@ -2057,10 +2084,11 @@
           triggerCircuitTrace(ax, ay, "left");
         } else if (k === "c" || k === "2") {
           triggerCircuitTrace(ax, ay, "right");
+        } else if (k === "t" || k === "3") {
+          traces = [];
+          triggerTriangulation(ax, ay);
         } else if (k === "i") {
           triggerInvertWave(ax, ay);
-        } else if (k === "g") {
-          triggerGlitch(ax, ay);
         } else if (k === "h" && !e.repeat) {
           keyHoldActive = true;
           pointer.x = ax;
@@ -2068,6 +2096,8 @@
           pointer.active = true;
           interaction.isDown = true;
           startHold();
+        } else if (k === "p") {
+          triggerPulse(ax, ay, "both");
         }
       });
 
@@ -2078,8 +2108,8 @@
         }
       });
 
+      document.getElementById("btnPulse").addEventListener("click", () => applySetting("btnPulse", true));
       document.getElementById("btnInvert").addEventListener("click", () => applySetting("btnInvert", true));
-      document.getElementById("btnGlitch").addEventListener("click", () => applySetting("btnGlitch", true));
 
       document.getElementById("btnExport").addEventListener("click", () => {
         // Render a crisp 2560x1440 static snapshot

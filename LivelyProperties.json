@@ -156,14 +156,14 @@
     "value": 1.0,
     "text": "Text Anim Speed (x)"
   },
+  "btnPulse": {
+    "type": "button",
+    "value": "Trigger Pulse",
+    "text": "Test Pulse"
+  },
   "btnInvert": {
     "type": "button",
     "value": "Invert Colors",
     "text": "Black <-> White Invert"
-  },
-  "btnGlitch": {
-    "type": "button",
-    "value": "Trigger Glitch",
-    "text": "ctOS Glitch Scramble"
   }
 }
