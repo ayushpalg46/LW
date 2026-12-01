@@ -95,6 +95,11 @@
     "value": true,
     "text": "Music Reactive (Lively Audio)"
   },
+  "micReactive": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Mic Input (Room / External Audio)"
+  },
   "audioSens": {
     "type": "slider",
     "min": 0.5,

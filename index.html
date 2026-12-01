@@ -222,6 +222,10 @@
       <input type="checkbox" id="optAudioReactive" checked />
       <label for="optAudioReactive" style="margin:0;cursor:pointer;">Music Reactive (Lively Audio)</label>
     </div>
+    <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optMicReactive" />
+      <label for="optMicReactive" style="margin:0;cursor:pointer;">Mic Input (Room / External Audio)</label>
+    </div>
     <div class="ctrl-row">
       <label><span>Music Sensitivity</span><span id="valAudioSens">1.5x</span></label>
       <input type="range" id="optAudioSens" min="0.5" max="3.0" step="0.1" value="1.5" />
@@ -314,6 +318,7 @@
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
         audioReactive: localStorage.getItem("ctos_audio_reactive") !== "false",
+        micReactive: localStorage.getItem("ctos_mic_reactive") === "true",
         audioSens: Number(localStorage.getItem("ctos_audio_sens")) || 1.5,
         primary1: localStorage.getItem("ctos_c_p1") || "#ffffff",
         primary2: localStorage.getItem("ctos_c_p2") || "#000000",
@@ -1699,8 +1704,17 @@
         ctx.fillStyle = isInverted ? config.secondary2 : config.primary1;
         ctx.fillRect(0, 0, width, height);
 
-        // Decay Lively Music Reactive levels smoothly between audio callbacks
-        const musicOn = config.audioReactive && !bootState.active && (now - audioState.lastAt < 350) && audioState.active;
+        // Sample Microphone FFT if Mic Input is enabled
+        if (config.micReactive && micAnalyser && !bootState.active) {
+          micAnalyser.getByteFrequencyData(micBytes);
+          for (let i = 0; i < micBins.length; i++) {
+            micBins[i] = micBytes[i] / 255;
+          }
+          processAudioBins(micBins);
+        }
+
+        // Decay Music Reactive levels smoothly between audio callbacks
+        const musicOn = (config.audioReactive || config.micReactive) && !bootState.active && (now - audioState.lastAt < 350) && audioState.active;
         if (!musicOn) {
           audioState.bass *= 0.85;
           audioState.mid *= 0.85;
@@ -1988,8 +2002,7 @@
         const nextSize = Math.max(36, Math.min(160, config.hexRadius + delta));
         if (nextSize === config.hexRadius) return;
         config.hexRadius = nextSize;
-        optSize.value = String(nextSize);
-        document.getElementById("valSize").textContent = `${nextSize}px`;
+        syncSettingUI("hexRadius");
         buildMesh();
         triggerPulse(x, y, "both");
       }
@@ -2154,63 +2167,76 @@
 
       window.addEventListener("resize", resize);
 
-      // Controls panel toggle & bindings
+      // Controls panel toggle & declarative settings bindings
       const controlsEl = document.getElementById("controls");
-      const optSize = document.getElementById("optSize");
-      const optLine = document.getElementById("optLine");
-      const optRadius = document.getElementById("optRadius");
-      const optP1 = document.getElementById("optP1");
-      const optP2 = document.getElementById("optP2");
-      const optS1 = document.getElementById("optS1");
-      const optS2 = document.getElementById("optS2");
-      const optInvertEdge = document.getElementById("optInvertEdge");
-      const optSound = document.getElementById("optSound");
-      const optSoundVol = document.getElementById("optSoundVol");
-      const optHubCount = document.getElementById("optHubCount");
-      const optMatrixRain = document.getElementById("optMatrixRain");
-      const optMatrixDensity = document.getElementById("optMatrixDensity");
-      const optMatrixSpeed = document.getElementById("optMatrixSpeed");
-      const optAudioReactive = document.getElementById("optAudioReactive");
-      const optAudioSens = document.getElementById("optAudioSens");
-      const optText = document.getElementById("optText");
-      const optTextFont = document.getElementById("optTextFont");
-      const optTextPos = document.getElementById("optTextPos");
-      const optTextSize = document.getElementById("optTextSize");
-      const optTextAnim = document.getElementById("optTextAnim");
-      const optTextInterval = document.getElementById("optTextInterval");
-      const optTextAnimSpeed = document.getElementById("optTextAnimSpeed");
+      const SETTINGS = {
+        hexRadius:        { id: "optSize", valId: "valSize", type: "num", fmt: (v) => `${v}px`, onChange: buildMesh },
+        lineWidth:        { id: "optLine", valId: "valLine", type: "num", fmt: (v) => `${v.toFixed(1)}px` },
+        neighborRadius:   { id: "optRadius", valId: "valRadius", type: "num", fmt: String },
+        primary1:         { id: "optP1", type: "color", def: "#ffffff", storage: "ctos_c_p1", onChange: syncPaletteRgb },
+        primary2:         { id: "optP2", type: "color", def: "#000000", storage: "ctos_c_p2", onChange: syncPaletteRgb },
+        secondary1:       { id: "optS1", type: "color", def: "#ffffff", storage: "ctos_c_s1", onChange: syncPaletteRgb },
+        secondary2:       { id: "optS2", type: "color", def: "#000000", storage: "ctos_c_s2", onChange: syncPaletteRgb },
+        invertEdges:      { id: "optInvertEdge", type: "bool" },
+        soundEnabled:     { id: "optSound", type: "bool", storage: "ctos_sound", onChange: (v) => { if (v) ensureAudio(); } },
+        soundVolume:      { id: "optSoundVol", valId: "valSoundVol", type: "num", fmt: (v) => `${v}%`, storage: "ctos_sound_vol", onChange: (v) => { if (masterGain) masterGain.gain.value = v / 100; } },
+        hubCount:         { id: "optHubCount", valId: "valHubCount", type: "num", fmt: String, storage: "ctos_hub_count", onChange: () => relocateNetworkHubs(performance.now()) },
+        matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
+        matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
+        matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
+        audioReactive:    { id: "optAudioReactive", type: "bool", storage: "ctos_audio_reactive" },
+        micReactive:      { id: "optMicReactive", type: "bool", storage: "ctos_mic_reactive", onChange: (v) => (v ? startMicAudio() : stopMicAudio()) },
+        audioSens:        { id: "optAudioSens", valId: "valAudioSens", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_audio_sens" },
+        customText:       { id: "optText", type: "text", storage: "ctos_mesh_text", onChange: updateTextMask },
+        textFont:         { id: "optTextFont", type: "select", storage: "ctos_mesh_font", onChange: (v) => (document.fonts && document.fonts.load ? document.fonts.load(`900 ${config.textSize}px ${v}`).then(() => updateTextMask()) : updateTextMask()) },
+        textPos:          { id: "optTextPos", type: "select", storage: "ctos_mesh_pos", onChange: updateTextMask },
+        textSize:         { id: "optTextSize", valId: "valTextSize", type: "num", fmt: (v) => `${v}px`, storage: "ctos_mesh_tsize_v2", onChange: updateTextMask },
+        textAnimMode:     { id: "optTextAnim", type: "select", storage: "ctos_text_anim", onChange: (v) => { textAnimState.active = v !== "off"; textAnimState.start = performance.now(); } },
+        textAnimInterval: { id: "optTextInterval", valId: "valTextInterval", type: "num", fmt: (v) => `${v}s`, storage: "ctos_text_interval", onChange: (v) => { textAnimState.nextAt = performance.now() + v * 1000; } },
+        textAnimSpeed:    { id: "optTextAnimSpeed", valId: "valTextAnimSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_text_anim_speed" },
+      };
 
-      optP1.value = config.primary1;
-      optP2.value = config.primary2;
-      optS1.value = config.secondary1;
-      optS2.value = config.secondary2;
-      optSound.checked = config.soundEnabled;
-      optSoundVol.value = String(config.soundVolume);
-      document.getElementById("valSoundVol").textContent = `${config.soundVolume}%`;
-      optHubCount.value = String(config.hubCount);
-      document.getElementById("valHubCount").textContent = String(config.hubCount);
-      optMatrixRain.checked = config.matrixRain;
-      optMatrixDensity.value = String(config.matrixDensity);
-      document.getElementById("valMatrixDensity").textContent = String(config.matrixDensity);
-      optMatrixSpeed.value = String(config.matrixSpeed);
-      document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
-      optAudioReactive.checked = config.audioReactive;
-      optAudioSens.value = String(config.audioSens);
-      document.getElementById("valAudioSens").textContent = `${config.audioSens.toFixed(1)}x`;
-      optText.value = config.customText;
-      optTextFont.value = config.textFont;
-      if (optTextFont.selectedIndex === -1) {
-        config.textFont = optTextFont.options[0].value;
-        optTextFont.value = config.textFont;
+      function syncSettingUI(name) {
+        const s = SETTINGS[name];
+        if (!s) return;
+        const v = config[name];
+        if (s.type === "bool") s.el.checked = Boolean(v);
+        else s.el.value = String(v);
+        if (s.valEl && s.fmt) s.valEl.textContent = s.fmt(v);
       }
-      optTextPos.value = config.textPos;
-      optTextSize.value = String(config.textSize);
-      document.getElementById("valTextSize").textContent = `${config.textSize}px`;
-      optTextAnim.value = config.textAnimMode;
-      optTextInterval.value = String(config.textAnimInterval);
-      document.getElementById("valTextInterval").textContent = `${config.textAnimInterval}s`;
-      optTextAnimSpeed.value = String(config.textAnimSpeed);
-      document.getElementById("valTextAnimSpeed").textContent = `${config.textAnimSpeed.toFixed(1)}x`;
+
+      function applySetting(name, val, fromLively = false) {
+        if (name === "btnPulse") {
+          triggerPulse(width / 2, height / 2);
+          return;
+        }
+        const s = SETTINGS[name];
+        if (!s) return;
+        if (s.type === "num") config[name] = Number(val);
+        else if (s.type === "bool") config[name] = Boolean(val);
+        else if (s.type === "color") config[name] = String(val || s.def);
+        else if (s.type === "text") config[name] = String(val ?? "");
+        else if (s.type === "select") {
+          const opt = fromLively ? s.el.options[Number(val)] : null;
+          config[name] = opt ? opt.value : String(val);
+        }
+        syncSettingUI(name);
+        if (s.storage) localStorage.setItem(s.storage, String(config[name]));
+        if (s.onChange) s.onChange(config[name]);
+      }
+
+      Object.entries(SETTINGS).forEach(([key, s]) => {
+        s.el = document.getElementById(s.id);
+        s.valEl = s.valId ? document.getElementById(s.valId) : null;
+        if (key === "textFont") {
+          s.el.value = config.textFont;
+          if (s.el.selectedIndex === -1) config.textFont = s.el.options[0].value;
+        }
+        syncSettingUI(key);
+        const evt = (s.type === "bool" || s.type === "select") ? "change" : "input";
+        const prop = s.type === "bool" ? "checked" : "value";
+        s.el.addEventListener(evt, (e) => applySetting(key, e.target[prop], false));
+      });
 
       if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(() => updateTextMask());
@@ -2223,180 +2249,6 @@
         if (e.key === "s" || e.key === "S") {
           controlsEl.classList.toggle("visible");
         }
-      });
-
-      function applySetting(name, val, fromLively = false) {
-        switch (name) {
-          case "hexRadius":
-            config.hexRadius = Number(val);
-            optSize.value = String(config.hexRadius);
-            document.getElementById("valSize").textContent = `${config.hexRadius}px`;
-            buildMesh();
-            break;
-          case "lineWidth":
-            config.lineWidth = Number(val);
-            optLine.value = String(config.lineWidth);
-            document.getElementById("valLine").textContent = `${config.lineWidth.toFixed(1)}px`;
-            break;
-          case "neighborRadius":
-            config.neighborRadius = Number(val);
-            optRadius.value = String(config.neighborRadius);
-            document.getElementById("valRadius").textContent = `${config.neighborRadius}`;
-            break;
-          case "primary1":
-          case "primary2":
-          case "secondary1":
-          case "secondary2": {
-            const defaults = { primary1: "#ffffff", primary2: "#000000", secondary1: "#ffffff", secondary2: "#000000" };
-            const storageKeys = { primary1: "ctos_c_p1", primary2: "ctos_c_p2", secondary1: "ctos_c_s1", secondary2: "ctos_c_s2" };
-            const els = { primary1: optP1, primary2: optP2, secondary1: optS1, secondary2: optS2 };
-            config[name] = String(val || defaults[name]);
-            els[name].value = config[name];
-            localStorage.setItem(storageKeys[name], config[name]);
-            syncPaletteRgb();
-            break;
-          }
-          case "invertEdges":
-            config.invertEdges = Boolean(val);
-            optInvertEdge.checked = config.invertEdges;
-            break;
-          case "soundEnabled":
-            config.soundEnabled = Boolean(val);
-            optSound.checked = config.soundEnabled;
-            localStorage.setItem("ctos_sound", String(config.soundEnabled));
-            if (config.soundEnabled) ensureAudio();
-            break;
-          case "soundVolume":
-            config.soundVolume = Number(val);
-            optSoundVol.value = String(config.soundVolume);
-            document.getElementById("valSoundVol").textContent = `${config.soundVolume}%`;
-            localStorage.setItem("ctos_sound_vol", String(config.soundVolume));
-            if (masterGain) masterGain.gain.value = config.soundVolume / 100;
-            break;
-          case "hubCount":
-            config.hubCount = Number(val);
-            optHubCount.value = String(config.hubCount);
-            document.getElementById("valHubCount").textContent = String(config.hubCount);
-            localStorage.setItem("ctos_hub_count", String(config.hubCount));
-            relocateNetworkHubs(performance.now());
-            break;
-          case "matrixRain":
-            config.matrixRain = Boolean(val);
-            optMatrixRain.checked = config.matrixRain;
-            localStorage.setItem("ctos_matrix_rain", String(config.matrixRain));
-            syncMatrixStreams();
-            break;
-          case "matrixDensity":
-            config.matrixDensity = Number(val);
-            optMatrixDensity.value = String(config.matrixDensity);
-            document.getElementById("valMatrixDensity").textContent = String(config.matrixDensity);
-            localStorage.setItem("ctos_matrix_density", String(config.matrixDensity));
-            syncMatrixStreams();
-            break;
-          case "matrixSpeed":
-            config.matrixSpeed = Number(val);
-            optMatrixSpeed.value = String(config.matrixSpeed);
-            document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
-            localStorage.setItem("ctos_matrix_speed", String(config.matrixSpeed));
-            break;
-          case "audioReactive":
-            config.audioReactive = Boolean(val);
-            optAudioReactive.checked = config.audioReactive;
-            localStorage.setItem("ctos_audio_reactive", String(config.audioReactive));
-            break;
-          case "audioSens":
-            config.audioSens = Number(val);
-            optAudioSens.value = String(config.audioSens);
-            document.getElementById("valAudioSens").textContent = `${config.audioSens.toFixed(1)}x`;
-            localStorage.setItem("ctos_audio_sens", String(config.audioSens));
-            break;
-          case "customText":
-            config.customText = String(val ?? "");
-            optText.value = config.customText;
-            localStorage.setItem("ctos_mesh_text", config.customText);
-            updateTextMask();
-            break;
-          case "textFont": {
-            const opt = fromLively ? optTextFont.options[Number(val)] : null;
-            config.textFont = opt ? opt.value : String(val);
-            if (opt) optTextFont.selectedIndex = Number(val);
-            localStorage.setItem("ctos_mesh_font", config.textFont);
-            if (document.fonts && document.fonts.load) {
-              document.fonts.load(`900 ${config.textSize}px ${config.textFont}`).then(() => updateTextMask());
-            } else {
-              updateTextMask();
-            }
-            break;
-          }
-          case "textPos": {
-            const opt = fromLively ? optTextPos.options[Number(val)] : null;
-            config.textPos = opt ? opt.value : String(val);
-            if (opt) optTextPos.selectedIndex = Number(val);
-            localStorage.setItem("ctos_mesh_pos", config.textPos);
-            updateTextMask();
-            break;
-          }
-          case "textSize":
-            config.textSize = Number(val);
-            optTextSize.value = String(config.textSize);
-            document.getElementById("valTextSize").textContent = `${config.textSize}px`;
-            localStorage.setItem("ctos_mesh_tsize_v2", String(config.textSize));
-            updateTextMask();
-            break;
-          case "textAnimMode": {
-            const opt = fromLively ? optTextAnim.options[Number(val)] : null;
-            config.textAnimMode = opt ? opt.value : String(val);
-            if (opt) optTextAnim.selectedIndex = Number(val);
-            localStorage.setItem("ctos_text_anim", config.textAnimMode);
-            textAnimState.active = config.textAnimMode !== "off";
-            textAnimState.start = performance.now();
-            break;
-          }
-          case "textAnimInterval":
-            config.textAnimInterval = Number(val);
-            optTextInterval.value = String(config.textAnimInterval);
-            document.getElementById("valTextInterval").textContent = `${config.textAnimInterval}s`;
-            localStorage.setItem("ctos_text_interval", String(config.textAnimInterval));
-            textAnimState.nextAt = performance.now() + config.textAnimInterval * 1000;
-            break;
-          case "textAnimSpeed":
-            config.textAnimSpeed = Number(val);
-            optTextAnimSpeed.value = String(config.textAnimSpeed);
-            document.getElementById("valTextAnimSpeed").textContent = `${config.textAnimSpeed.toFixed(1)}x`;
-            localStorage.setItem("ctos_text_anim_speed", String(config.textAnimSpeed));
-            break;
-          case "btnPulse":
-            triggerPulse(width / 2, height / 2);
-            break;
-        }
-      }
-
-      [
-        [optText, "input", "customText", "value"],
-        [optTextFont, "change", "textFont", "value"],
-        [optTextPos, "change", "textPos", "value"],
-        [optTextSize, "input", "textSize", "value"],
-        [optTextAnim, "change", "textAnimMode", "value"],
-        [optTextInterval, "input", "textAnimInterval", "value"],
-        [optTextAnimSpeed, "input", "textAnimSpeed", "value"],
-        [optSize, "input", "hexRadius", "value"],
-        [optLine, "input", "lineWidth", "value"],
-        [optRadius, "input", "neighborRadius", "value"],
-        [optP1, "input", "primary1", "value"],
-        [optP2, "input", "primary2", "value"],
-        [optS1, "input", "secondary1", "value"],
-        [optS2, "input", "secondary2", "value"],
-        [optInvertEdge, "change", "invertEdges", "checked"],
-        [optSound, "change", "soundEnabled", "checked"],
-        [optSoundVol, "input", "soundVolume", "value"],
-        [optHubCount, "input", "hubCount", "value"],
-        [optMatrixRain, "change", "matrixRain", "checked"],
-        [optMatrixDensity, "input", "matrixDensity", "value"],
-        [optMatrixSpeed, "input", "matrixSpeed", "value"],
-        [optAudioReactive, "change", "audioReactive", "checked"],
-        [optAudioSens, "input", "audioSens", "value"],
-      ].forEach(([el, evt, key, prop]) => {
-        el.addEventListener(evt, (e) => applySetting(key, e.target[prop], false));
       });
 
       document.getElementById("btnPulse").addEventListener("click", () => applySetting("btnPulse", true));
@@ -2451,9 +2303,9 @@
         updatePauseState();
       };
 
-      // Lively Wallpaper real-time Music / System Audio Reactive listener (0ms attack latency)
-      window.livelyAudioListener = (audioArray) => {
-        if (!config.audioReactive || isPaused || bootState.active || !audioArray || audioArray.length === 0) return;
+      // Shared 0ms-latency FFT processor for both Lively System Audio and Laptop Microphone
+      function processAudioBins(audioArray) {
+        if (isPaused || bootState.active || !audioArray || audioArray.length === 0) return;
 
         const n = audioArray.length;
         const bassEnd = Math.min(n, Math.max(4, Math.floor(n * 0.1)));
@@ -2495,11 +2347,58 @@
             maxR: Math.hypot(width * 0.5, height * 0.5) + config.hexRadius,
           });
         }
+      }
+
+      window.livelyAudioListener = (audioArray) => {
+        if (!config.audioReactive) return;
+        processAudioBins(audioArray);
       };
+
+      // Laptop Microphone capture for external/room speakers
+      let micStream = null;
+      let micCtx = null;
+      let micAnalyser = null;
+      let micBytes = new Uint8Array(128);
+      let micBins = new Float32Array(128);
+
+      async function startMicAudio() {
+        if (micStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+          });
+          const AC = window.AudioContext || window.webkitAudioContext;
+          micCtx = new AC();
+          const src = micCtx.createMediaStreamSource(micStream);
+          micAnalyser = micCtx.createAnalyser();
+          micAnalyser.fftSize = 256;
+          micAnalyser.smoothingTimeConstant = 0.25;
+          src.connect(micAnalyser);
+          micBytes = new Uint8Array(micAnalyser.frequencyBinCount);
+          micBins = new Float32Array(micAnalyser.frequencyBinCount);
+        } catch {
+          config.micReactive = false;
+          syncSettingUI("micReactive");
+          localStorage.setItem("ctos_mic_reactive", "false");
+        }
+      }
+
+      function stopMicAudio() {
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+        if (micCtx) {
+          micCtx.close().catch(() => {});
+          micCtx = null;
+        }
+        micAnalyser = null;
+      }
 
       // Initialize
       resize();
       triggerBootSweep();
+      if (config.micReactive) startMicAudio();
       rafId = requestAnimationFrame(updateAndRender);
     })();
   </script>

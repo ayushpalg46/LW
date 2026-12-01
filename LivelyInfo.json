@@ -1,0 +1,12 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "ctOS Interactive Grid",
+  "Desc": "Interactive Watch Dogs ctOS triangle-hexagon grid wallpaper with audio-reactive beat sync, cursor-reactive matrix rain, and live customization.",
+  "Author": "ayushpalg46",
+  "License": "",
+  "Contact": "https://github.com/ayushpalg46/LW",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--audio",
+  "IsAbsolutePath": false
+}
