@@ -204,6 +204,20 @@
       <label><span>Network Hubs</span><span id="valHubCount">5</span></label>
       <input type="range" id="optHubCount" min="0" max="12" step="1" value="5" />
     </div>
+    <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optMatrixRain" checked />
+      <label for="optMatrixRain" style="margin:0;cursor:pointer;">Matrix Falling Triangles</label>
+    </div>
+    <div class="ctrl-row" style="display:flex;gap:8px;">
+      <div style="flex:1;">
+        <label><span>Rain Density</span><span id="valMatrixDensity">10</span></label>
+        <input type="range" id="optMatrixDensity" min="1" max="30" step="1" value="10" />
+      </div>
+      <div style="flex:1;">
+        <label><span>Rain Speed</span><span id="valMatrixSpeed">1.2x</span></label>
+        <input type="range" id="optMatrixSpeed" min="0.4" max="3.0" step="0.1" value="1.2" />
+      </div>
+    </div>
     <div class="ctrl-row">
       <label><span>Mesh Text</span></label>
       <input type="text" id="optText" maxlength="40" placeholder="Leave empty to hide" value="ctOS" />
@@ -266,6 +280,9 @@
         soundEnabled: localStorage.getItem("ctos_sound") !== "false",
         soundVolume: Number(localStorage.getItem("ctos_sound_vol")) || 220,
         hubCount: localStorage.getItem("ctos_hub_count") !== null ? Number(localStorage.getItem("ctos_hub_count")) : 5,
+        matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
+        matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
+        matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
         primary1: localStorage.getItem("ctos_c_p1") || "#ffffff",
         primary2: localStorage.getItem("ctos_c_p2") || "#000000",
         secondary1: localStorage.getItem("ctos_c_s1") || "#ffffff",
@@ -275,6 +292,33 @@
         textPos: localStorage.getItem("ctos_mesh_pos") || "center",
         textSize: Number(localStorage.getItem("ctos_mesh_tsize_v2")) || 260,
       };
+
+      let matrixStreams = [];
+      let lastMatrixFrame = performance.now();
+
+      function makeMatrixStream(startAtTop = false) {
+        const R = config.hexRadius;
+        const colW = SQRT3 * R * 0.5;
+        const cols = Math.max(1, Math.floor(width / colW));
+        const col = Math.floor(Math.random() * cols);
+        const len = R * (3.2 + Math.random() * 3.8);
+        return {
+          x: col * colW + colW * 0.5,
+          y: startAtTop ? -Math.random() * R * 4 : Math.random() * (height + len) - len,
+          len,
+          speed: 0.16 + Math.random() * 0.16,
+        };
+      }
+
+      function syncMatrixStreams() {
+        const target = config.matrixRain ? Math.max(0, Math.round(config.matrixDensity)) : 0;
+        while (matrixStreams.length < target) {
+          matrixStreams.push(makeMatrixStream(false));
+        }
+        if (matrixStreams.length > target) {
+          matrixStreams.length = target;
+        }
+      }
 
       function hexToRgb(hex) {
         const clean = (hex || "#000000").replace("#", "");
@@ -784,6 +828,7 @@
 
         // Select 3 random well-spaced autonomous ctOS Network Hubs
         relocateNetworkHubs(performance.now());
+        syncMatrixStreams();
 
         // Map editable text onto the triangle mesh
         updateTextMask();
@@ -1579,6 +1624,21 @@
         ctx.fillStyle = isInverted ? config.secondary2 : config.primary1;
         ctx.fillRect(0, 0, width, height);
 
+        // Advance Matrix Falling Triangle streams
+        const matrixDt = Math.min(50, Math.max(0, now - lastMatrixFrame));
+        lastMatrixFrame = now;
+        const rainActive = config.matrixRain && !bootState.active && matrixStreams.length > 0;
+        const rainColHalfW = config.hexRadius * 0.45;
+        if (rainActive) {
+          for (let s = 0; s < matrixStreams.length; s++) {
+            const st = matrixStreams[s];
+            st.y += st.speed * config.matrixSpeed * matrixDt;
+            if (st.y - st.len > height) {
+              matrixStreams[s] = makeMatrixStream(true);
+            }
+          }
+        }
+
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
 
@@ -1607,17 +1667,29 @@
             }
           }
 
-          // Subtle background ctOS fiber traffic drift (~0.08 intensity)
+          // Subtle background ctOS fiber traffic drift (~0.08 intensity) & Matrix Falling Triangles
           let fiberDrift = 0;
+          let matrixVal = 0;
           if (!bootState.active) {
             const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * 0.0012);
             if (wave > 0.2) {
               fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * 0.085;
             }
+            if (rainActive) {
+              for (let s = 0; s < matrixStreams.length; s++) {
+                const st = matrixStreams[s];
+                if (Math.abs(tri.mx - st.x) < rainColHalfW && tri.my <= st.y && tri.my >= st.y - st.len) {
+                  const headDist = st.y - tri.my;
+                  const fade = 1 - headDist / st.len;
+                  const val = fade > 0.82 ? 0.92 : 0.12 + fade * 0.65;
+                  if (val > matrixVal) matrixVal = val;
+                }
+              }
+            }
           }
 
           const active = Math.max(tri.value, tri.paintValue);
-          const ambient = Math.max(tri.hubValue, fiberDrift);
+          const ambient = Math.max(tri.hubValue, fiberDrift, matrixVal);
           const darkness = Math.max(active, ambient);
           const inv = tri.inverted;
           const effectiveDark = darkness * (1 - inv) + (1 - darkness) * inv;
@@ -1915,6 +1987,9 @@
       const optSound = document.getElementById("optSound");
       const optSoundVol = document.getElementById("optSoundVol");
       const optHubCount = document.getElementById("optHubCount");
+      const optMatrixRain = document.getElementById("optMatrixRain");
+      const optMatrixDensity = document.getElementById("optMatrixDensity");
+      const optMatrixSpeed = document.getElementById("optMatrixSpeed");
       const optText = document.getElementById("optText");
       const optTextFont = document.getElementById("optTextFont");
       const optTextPos = document.getElementById("optTextPos");
@@ -1929,6 +2004,11 @@
       document.getElementById("valSoundVol").textContent = `${config.soundVolume}%`;
       optHubCount.value = String(config.hubCount);
       document.getElementById("valHubCount").textContent = String(config.hubCount);
+      optMatrixRain.checked = config.matrixRain;
+      optMatrixDensity.value = String(config.matrixDensity);
+      document.getElementById("valMatrixDensity").textContent = String(config.matrixDensity);
+      optMatrixSpeed.value = String(config.matrixSpeed);
+      document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
       optText.value = config.customText;
       optTextFont.value = config.textFont;
       if (optTextFont.selectedIndex === -1) {
@@ -2007,6 +2087,25 @@
             localStorage.setItem("ctos_hub_count", String(config.hubCount));
             relocateNetworkHubs(performance.now());
             break;
+          case "matrixRain":
+            config.matrixRain = Boolean(val);
+            optMatrixRain.checked = config.matrixRain;
+            localStorage.setItem("ctos_matrix_rain", String(config.matrixRain));
+            syncMatrixStreams();
+            break;
+          case "matrixDensity":
+            config.matrixDensity = Number(val);
+            optMatrixDensity.value = String(config.matrixDensity);
+            document.getElementById("valMatrixDensity").textContent = String(config.matrixDensity);
+            localStorage.setItem("ctos_matrix_density", String(config.matrixDensity));
+            syncMatrixStreams();
+            break;
+          case "matrixSpeed":
+            config.matrixSpeed = Number(val);
+            optMatrixSpeed.value = String(config.matrixSpeed);
+            document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
+            localStorage.setItem("ctos_matrix_speed", String(config.matrixSpeed));
+            break;
           case "customText":
             config.customText = String(val ?? "");
             optText.value = config.customText;
@@ -2062,6 +2161,9 @@
         [optSound, "change", "soundEnabled", "checked"],
         [optSoundVol, "input", "soundVolume", "value"],
         [optHubCount, "input", "hubCount", "value"],
+        [optMatrixRain, "change", "matrixRain", "checked"],
+        [optMatrixDensity, "input", "matrixDensity", "value"],
+        [optMatrixSpeed, "input", "matrixSpeed", "value"],
       ].forEach(([el, evt, key, prop]) => {
         el.addEventListener(evt, (e) => applySetting(key, e.target[prop], false));
       });
