@@ -218,6 +218,14 @@
         <input type="range" id="optMatrixSpeed" min="0.4" max="3.0" step="0.1" value="1.2" />
       </div>
     </div>
+    <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optAudioReactive" checked />
+      <label for="optAudioReactive" style="margin:0;cursor:pointer;">Music Reactive (Lively Audio)</label>
+    </div>
+    <div class="ctrl-row">
+      <label><span>Music Sensitivity</span><span id="valAudioSens">1.5x</span></label>
+      <input type="range" id="optAudioSens" min="0.5" max="3.0" step="0.1" value="1.5" />
+    </div>
     <div class="ctrl-row">
       <label><span>Mesh Text</span></label>
       <input type="text" id="optText" maxlength="40" placeholder="Leave empty to hide" value="ctOS" />
@@ -305,6 +313,8 @@
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
+        audioReactive: localStorage.getItem("ctos_audio_reactive") !== "false",
+        audioSens: Number(localStorage.getItem("ctos_audio_sens")) || 1.5,
         primary1: localStorage.getItem("ctos_c_p1") || "#ffffff",
         primary2: localStorage.getItem("ctos_c_p2") || "#000000",
         secondary1: localStorage.getItem("ctos_c_s1") || "#ffffff",
@@ -327,13 +337,28 @@
         const cols = Math.max(1, Math.floor(width / colW));
         const col = Math.floor(Math.random() * cols);
         const len = R * (3.2 + Math.random() * 3.8);
+        const bx = col * colW + colW * 0.5;
         return {
-          x: col * colW + colW * 0.5,
+          baseX: bx,
+          x: bx,
           y: startAtTop ? -Math.random() * R * 4 : Math.random() * (height + len) - len,
           len,
           speed: 0.16 + Math.random() * 0.16,
+          surge: 0,
         };
       }
+
+      const audioState = {
+        active: false,
+        lastAt: 0,
+        bass: 0,
+        mid: 0,
+        high: 0,
+        level: 0,
+        bassAvg: 0.08,
+        lastBeatAt: 0,
+        beatFlash: 0,
+      };
 
       function syncMatrixStreams() {
         const target = config.matrixRain ? Math.max(0, Math.round(config.matrixDensity)) : 0;
@@ -1476,16 +1501,20 @@
             }
           }
 
+          const hubInterval = (config.audioReactive && audioState.active)
+            ? Math.max(90, 380 / (1 + audioState.bass * 2.6))
+            : 380;
+          const hubBoost = (config.audioReactive && audioState.active) ? audioState.bass * 0.5 : 0;
           for (let i = 0; i < networkHubs.length; i++) {
             const hub = networkHubs[i];
-            if (now - hub.lastStep >= 380) {
+            if (now - hub.lastStep >= hubInterval) {
               hub.lastStep = now;
               hub.step = (hub.step + 1) % 6;
             }
             const lead = hub.hex.tris[hub.step];
             const trail = hub.hex.tris[(hub.step + 5) % 6];
-            lead.hubTarget = Math.max(lead.hubTarget, 0.45);
-            trail.hubTarget = Math.max(trail.hubTarget, 0.22);
+            lead.hubTarget = Math.max(lead.hubTarget, Math.min(1, 0.45 + hubBoost));
+            trail.hubTarget = Math.max(trail.hubTarget, Math.min(0.8, 0.22 + hubBoost * 0.5));
           }
         }
 
@@ -1670,15 +1699,55 @@
         ctx.fillStyle = isInverted ? config.secondary2 : config.primary1;
         ctx.fillRect(0, 0, width, height);
 
-        // Advance Matrix Falling Triangle streams
+        // Decay Lively Music Reactive levels smoothly between audio callbacks
+        const musicOn = config.audioReactive && !bootState.active && (now - audioState.lastAt < 350) && audioState.active;
+        if (!musicOn) {
+          audioState.bass *= 0.85;
+          audioState.mid *= 0.85;
+          audioState.high *= 0.85;
+          audioState.level *= 0.85;
+        }
+        audioState.beatFlash *= 0.86;
+
+        // Advance Matrix Falling Triangle streams (Cursor-Reactive + Beat-Synced)
         const matrixDt = Math.min(50, Math.max(0, now - lastMatrixFrame));
         lastMatrixFrame = now;
         const rainActive = config.matrixRain && !bootState.active && matrixStreams.length > 0;
         const rainColHalfW = config.hexRadius * 0.45;
         if (rainActive) {
+          const R = config.hexRadius;
+          const musicBoost = musicOn ? (1 + audioState.bass * 1.8) : 1;
+          const glitchNow = now < glitchState.until;
           for (let s = 0; s < matrixStreams.length; s++) {
             const st = matrixStreams[s];
-            st.y += st.speed * config.matrixSpeed * matrixDt;
+
+            // Cursor-reactive deflection: part around the pointer
+            let targetX = st.baseX;
+            if (pointer.active && Math.abs(st.y - pointer.y) < R * 2.8) {
+              const dx = st.baseX - pointer.x;
+              if (Math.abs(dx) < R * 2.2) {
+                targetX += (dx >= 0 ? 1 : -1) * R * 1.35;
+              }
+            }
+            st.x += (targetX - st.x) * 0.22;
+
+            // Surge faster when hit by a click wave or glitch
+            if (glitchNow) {
+              st.surge = Math.max(st.surge, 0.9);
+            } else {
+              for (let p = 0; p < pulses.length; p++) {
+                const pulse = pulses[p];
+                const pr = (now - pulse.start) * pulse.speed;
+                const d = Math.hypot(st.x - pulse.x, st.y - pulse.y);
+                if (Math.abs(d - pr) < R * 1.4) {
+                  st.surge = 1;
+                  break;
+                }
+              }
+            }
+            st.surge *= 0.94;
+
+            st.y += st.speed * config.matrixSpeed * musicBoost * (1 + st.surge * 2.2) * matrixDt;
             if (st.y - st.len > height) {
               matrixStreams[s] = makeMatrixStream(true);
             }
@@ -1713,21 +1782,24 @@
             }
           }
 
-          // Subtle background ctOS fiber traffic drift (~0.08 intensity) & Matrix Falling Triangles
+          // Subtle background ctOS fiber traffic drift & Matrix Falling Triangles (Music-Synced)
           let fiberDrift = 0;
           let matrixVal = 0;
           if (!bootState.active) {
-            const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * 0.0012);
+            const fiberSpeed = musicOn ? (0.0012 + audioState.level * 0.0025) : 0.0012;
+            const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * fiberSpeed);
             if (wave > 0.2) {
-              fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * 0.085;
+              const fiberPeak = musicOn ? (0.085 + audioState.mid * 0.45) : 0.085;
+              fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * Math.min(0.65, fiberPeak);
             }
             if (rainActive) {
+              const rainBoost = musicOn ? audioState.high * 0.28 : 0;
               for (let s = 0; s < matrixStreams.length; s++) {
                 const st = matrixStreams[s];
                 if (Math.abs(tri.mx - st.x) < rainColHalfW && tri.my <= st.y && tri.my >= st.y - st.len) {
                   const headDist = st.y - tri.my;
                   const fade = 1 - headDist / st.len;
-                  const val = fade > 0.82 ? 0.92 : 0.12 + fade * 0.65;
+                  const val = Math.min(1, (fade > 0.82 ? 0.92 : 0.12 + fade * 0.65) + st.surge * 0.25 + rainBoost);
                   if (val > matrixVal) matrixVal = val;
                 }
               }
@@ -1818,6 +1890,9 @@
               const wave = Math.sin(textAnimP * Math.PI) * (0.45 + 0.55 * Math.sin(normX * Math.PI));
               activeAmt = Math.max(activeAmt, wave);
             }
+          }
+          if (st.isText && musicOn) {
+            activeAmt = Math.max(activeAmt, Math.min(0.85, audioState.beatFlash * 0.55 + audioState.bass * 0.35));
           }
           const darkness = st.isText ? Math.abs(1 - activeAmt) : Math.max(p._active, p._ambient);
           const inv = p.inverted;
@@ -2095,6 +2170,8 @@
       const optMatrixRain = document.getElementById("optMatrixRain");
       const optMatrixDensity = document.getElementById("optMatrixDensity");
       const optMatrixSpeed = document.getElementById("optMatrixSpeed");
+      const optAudioReactive = document.getElementById("optAudioReactive");
+      const optAudioSens = document.getElementById("optAudioSens");
       const optText = document.getElementById("optText");
       const optTextFont = document.getElementById("optTextFont");
       const optTextPos = document.getElementById("optTextPos");
@@ -2117,6 +2194,9 @@
       document.getElementById("valMatrixDensity").textContent = String(config.matrixDensity);
       optMatrixSpeed.value = String(config.matrixSpeed);
       document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
+      optAudioReactive.checked = config.audioReactive;
+      optAudioSens.value = String(config.audioSens);
+      document.getElementById("valAudioSens").textContent = `${config.audioSens.toFixed(1)}x`;
       optText.value = config.customText;
       optTextFont.value = config.textFont;
       if (optTextFont.selectedIndex === -1) {
@@ -2219,6 +2299,17 @@
             document.getElementById("valMatrixSpeed").textContent = `${config.matrixSpeed.toFixed(1)}x`;
             localStorage.setItem("ctos_matrix_speed", String(config.matrixSpeed));
             break;
+          case "audioReactive":
+            config.audioReactive = Boolean(val);
+            optAudioReactive.checked = config.audioReactive;
+            localStorage.setItem("ctos_audio_reactive", String(config.audioReactive));
+            break;
+          case "audioSens":
+            config.audioSens = Number(val);
+            optAudioSens.value = String(config.audioSens);
+            document.getElementById("valAudioSens").textContent = `${config.audioSens.toFixed(1)}x`;
+            localStorage.setItem("ctos_audio_sens", String(config.audioSens));
+            break;
           case "customText":
             config.customText = String(val ?? "");
             optText.value = config.customText;
@@ -2302,6 +2393,8 @@
         [optMatrixRain, "change", "matrixRain", "checked"],
         [optMatrixDensity, "input", "matrixDensity", "value"],
         [optMatrixSpeed, "input", "matrixSpeed", "value"],
+        [optAudioReactive, "change", "audioReactive", "checked"],
+        [optAudioSens, "input", "audioSens", "value"],
       ].forEach(([el, evt, key, prop]) => {
         el.addEventListener(evt, (e) => applySetting(key, e.target[prop], false));
       });
@@ -2356,6 +2449,52 @@
       window.livelyWallpaperPlaybackChanged = (data) => {
         livelyPaused = Boolean(data && (data.IsPaused ?? data.isPaused));
         updatePauseState();
+      };
+
+      // Lively Wallpaper real-time Music / System Audio Reactive listener (0ms attack latency)
+      window.livelyAudioListener = (audioArray) => {
+        if (!config.audioReactive || isPaused || bootState.active || !audioArray || audioArray.length === 0) return;
+
+        const n = audioArray.length;
+        const bassEnd = Math.min(n, Math.max(4, Math.floor(n * 0.1)));
+        const midEnd = Math.min(n, Math.max(bassEnd + 1, Math.floor(n * 0.38)));
+
+        let bSum = 0, mSum = 0, hSum = 0;
+        for (let i = 0; i < bassEnd; i++) bSum += audioArray[i];
+        for (let i = bassEnd; i < midEnd; i++) mSum += audioArray[i];
+        for (let i = midEnd; i < n; i++) hSum += audioArray[i];
+
+        const sens = config.audioSens;
+        const rawBass = Math.min(1, (bSum / bassEnd) * sens * 1.6);
+        const rawMid = Math.min(1, (mSum / Math.max(1, midEnd - bassEnd)) * sens * 2.0);
+        const rawHigh = Math.min(1, (hSum / Math.max(1, n - midEnd)) * sens * 2.6);
+        const rawLevel = Math.min(1, (rawBass * 0.5 + rawMid * 0.35 + rawHigh * 0.15));
+
+        const now = performance.now();
+        audioState.lastAt = now;
+        audioState.active = rawLevel > 0.015;
+
+        // Instant attack (0ms latency) and smooth decay
+        audioState.bass = rawBass > audioState.bass ? rawBass : audioState.bass * 0.84;
+        audioState.mid = rawMid > audioState.mid ? rawMid : audioState.mid * 0.84;
+        audioState.high = rawHigh > audioState.high ? rawHigh : audioState.high * 0.84;
+        audioState.level = rawLevel > audioState.level ? rawLevel : audioState.level * 0.86;
+
+        // Beat hit detection synced to kick/bass transients
+        audioState.bassAvg = audioState.bassAvg * 0.94 + rawBass * 0.06;
+        if (rawBass > audioState.bassAvg * 1.42 && rawBass > 0.22 && now - audioState.lastBeatAt > 170) {
+          audioState.lastBeatAt = now;
+          audioState.beatFlash = 1.0;
+          pulses.push({
+            x: width * 0.5,
+            y: height * 0.5,
+            side: "both",
+            start: now,
+            speed: 2.35,
+            intensity: Math.min(0.85, 0.35 + rawBass * 0.5),
+            maxR: Math.hypot(width * 0.5, height * 0.5) + config.hexRadius,
+          });
+        }
       };
 
       // Initialize

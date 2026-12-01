@@ -90,6 +90,19 @@
     "value": 1.2,
     "text": "Rain Speed (x)"
   },
+  "audioReactive": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Music Reactive (Lively Audio)"
+  },
+  "audioSens": {
+    "type": "slider",
+    "min": 0.5,
+    "max": 3.0,
+    "step": 0.1,
+    "value": 1.5,
+    "text": "Music Sensitivity (x)"
+  },
   "customText": {
     "type": "textbox",
     "value": "ctOS",
