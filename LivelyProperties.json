@@ -90,24 +90,6 @@
     "value": 1.2,
     "text": "Rain Speed (x)"
   },
-  "audioReactive": {
-    "type": "checkbox",
-    "value": true,
-    "text": "Music Reactive (Lively Audio)"
-  },
-  "micReactive": {
-    "type": "checkbox",
-    "value": false,
-    "text": "Mic Input (Room / External Audio)"
-  },
-  "audioSens": {
-    "type": "slider",
-    "min": 0.5,
-    "max": 3.0,
-    "step": 0.1,
-    "value": 1.5,
-    "text": "Music Sensitivity (x)"
-  },
   "customText": {
     "type": "textbox",
     "value": "ctOS",
@@ -174,9 +156,14 @@
     "value": 1.0,
     "text": "Text Anim Speed (x)"
   },
-  "btnPulse": {
+  "btnInvert": {
     "type": "button",
-    "value": "Trigger Pulse",
-    "text": "Test Pulse"
+    "value": "Invert Colors",
+    "text": "Black <-> White Invert"
+  },
+  "btnGlitch": {
+    "type": "button",
+    "value": "Trigger Glitch",
+    "text": "ctOS Glitch Scramble"
   }
 }

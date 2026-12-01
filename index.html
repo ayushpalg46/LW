@@ -218,18 +218,6 @@
         <input type="range" id="optMatrixSpeed" min="0.4" max="3.0" step="0.1" value="1.2" />
       </div>
     </div>
-    <div class="ctrl-row checkbox">
-      <input type="checkbox" id="optAudioReactive" checked />
-      <label for="optAudioReactive" style="margin:0;cursor:pointer;">Music Reactive (Lively Audio)</label>
-    </div>
-    <div class="ctrl-row checkbox">
-      <input type="checkbox" id="optMicReactive" />
-      <label for="optMicReactive" style="margin:0;cursor:pointer;">Mic Input (Room / External Audio)</label>
-    </div>
-    <div class="ctrl-row">
-      <label><span>Music Sensitivity</span><span id="valAudioSens">1.5x</span></label>
-      <input type="range" id="optAudioSens" min="0.5" max="3.0" step="0.1" value="1.5" />
-    </div>
     <div class="ctrl-row">
       <label><span>Mesh Text</span></label>
       <input type="text" id="optText" maxlength="40" placeholder="Leave empty to hide" value="ctOS" />
@@ -282,18 +270,16 @@
       <input type="range" id="optTextAnimSpeed" min="0.4" max="3.0" step="0.1" value="1.0" />
     </div>
     <div class="ctrl-actions">
-      <button id="btnPulse">Pulse</button>
+      <button id="btnInvert">Invert</button>
+      <button id="btnGlitch">Glitch</button>
       <button id="btnExport">Save 1440p PNG</button>
     </div>
     <div class="hint">
-      Hover: Activate hexagon triangles<br />
-      Left/Right Click: ctOS circuit signal trace<br />
-      Double-Click: Surveillance triangulation lock-on<br />
-      Left + Right Together: Big wave color swap<br />
-      Middle Click: ctOS glitch scramble<br />
-      Scroll Wheel: Hexagon pinwheel spin<br />
-      Hold &amp; Drag: ctOS hack upload wheel<br />
-      [S]: Toggle menu
+      <b>Mouse:</b> Hover, Left/Right Trace, 3x/L+R Invert, Middle Glitch, Hold Upload<br />
+      <b>Keyboard Only:</b><br />
+      Arrows (Shift=Fast): Move Cursor &amp; Hover<br />
+      Space/Enter: Left Trace | C: Cyan Trace<br />
+      I: Invert | G: Glitch | Hold H: Hack Upload | S: Menu
     </div>
   </div>
 
@@ -317,9 +303,6 @@
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
-        audioReactive: localStorage.getItem("ctos_audio_reactive") !== "false",
-        micReactive: localStorage.getItem("ctos_mic_reactive") === "true",
-        audioSens: Number(localStorage.getItem("ctos_audio_sens")) || 1.5,
         primary1: localStorage.getItem("ctos_c_p1") || "#ffffff",
         primary2: localStorage.getItem("ctos_c_p2") || "#000000",
         secondary1: localStorage.getItem("ctos_c_s1") || "#ffffff",
@@ -352,18 +335,6 @@
           surge: 0,
         };
       }
-
-      const audioState = {
-        active: false,
-        lastAt: 0,
-        bass: 0,
-        mid: 0,
-        high: 0,
-        level: 0,
-        bassAvg: 0.08,
-        lastBeatAt: 0,
-        beatFlash: 0,
-      };
 
       function syncMatrixStreams() {
         const target = config.matrixRain ? Math.max(0, Math.round(config.matrixDensity)) : 0;
@@ -415,9 +386,7 @@
       let edges = [];
       let subTris = [];
       let subEdges = [];
-      let pulses = [];
       let traces = [];
-      let triangulations = [];
       let invertWaves = [];
       let nextInvertWaveId = 1;
 
@@ -429,12 +398,6 @@
         lastTick: 0,
         lit: [],
         invertedTris: [],
-      };
-
-      const pinwheelState = {
-        step: 0,
-        dir: 1,
-        until: 0,
       };
 
       const bootState = {
@@ -577,16 +540,6 @@
         playTone(62, 28, 0.45, "sine", 0.32 * intensity, 0.015);
       }
 
-      function sfxTriangulationSweep() {
-        playTone(360, 1080, 0.36, "sawtooth", 0.10);
-      }
-
-      function sfxTriangulationLock() {
-        playTone(1360, 1840, 0.09, "triangle", 0.24, 0);
-        playTone(1840, 1840, 0.11, "sine", 0.20, 0.055);
-        sfxLightningStrike(1.0);
-      }
-
       function sfxGlitch() {
         let hold = 0;
         playFilteredNoise(0.18, 1400, 1.4, 0.24, (data) => {
@@ -597,10 +550,6 @@
         });
         playTone(145, 72, 0.16, "sawtooth", 0.18);
         sfxLightningStrike(0.85);
-      }
-
-      function sfxPinwheel(dir) {
-        playTone(dir > 0 ? 1100 : 1380, dir > 0 ? 1360 : 1060, 0.022, "triangle", 0.10);
       }
 
       function sfxUploadStep(step) {
@@ -743,7 +692,6 @@
         glitchState.start = now;
         glitchState.until = now + 900;
         glitchState.lastTick = 0;
-        triggerPulse(x, y, "both");
         sfxGlitch();
       }
 
@@ -1121,17 +1069,6 @@
         }
       }
 
-      function triggerPulse(x, y, side = "both") {
-        pulses.push({
-          x,
-          y,
-          side,
-          start: performance.now(),
-          speed: 2.0, // px per ms for instant-feeling wave sweep
-          maxR: Math.hypot(width, height),
-        });
-      }
-
       function findClosestHex(x, y) {
         let best = null;
         let bestDistSq = Infinity;
@@ -1186,37 +1123,6 @@
           sfxCircuitTrace(side);
         }
         return traceObj;
-      }
-
-      function triggerTriangulation(x, y) {
-        sfxTriangulationSweep();
-        const corners = [
-          { x: 0, y: 0 },
-          { x: width, y: 0 },
-          { x: width, y: height },
-          { x: 0, y: height },
-        ];
-        const beams = corners.map((c) => {
-          const dx = x - c.x;
-          const dy = y - c.y;
-          const len = Math.hypot(dx, dy) || 1;
-          return {
-            sx: c.x,
-            sy: c.y,
-            dx: dx / len,
-            dy: dy / len,
-            len,
-          };
-        });
-
-        triangulations.push({
-          x,
-          y,
-          start: performance.now(),
-          arriveMs: 380,
-          impacted: false,
-          beams,
-        });
       }
 
       function applyUploadWheel(now) {
@@ -1333,40 +1239,6 @@
           handleHover(now);
         }
 
-        // Process Scroll Wheel Hexagon Spin / Pinwheel
-        if (now < pinwheelState.until && pointer.active) {
-          const R = config.hexRadius;
-          const s = pinwheelState.step;
-          const d = pinwheelState.dir;
-          const leadA = s;
-          const leadB = (s + 3) % 6;
-          const trailA = (s - d + 6) % 6;
-          const trailB = (s - d + 9) % 6;
-
-          for (let i = 0; i < hexagons.length; i++) {
-            const hex = hexagons[i];
-            const dist = Math.hypot(hex.cx - pointer.x, hex.cy - pointer.y);
-            if (dist <= R * 0.92) {
-              // Center hexagon: clear solid hover so the 2-blade spinning pinwheel stands out crisply
-              for (let j = 0; j < 6; j++) {
-                hex.tris[j].target = 0;
-              }
-              hex.tris[leadA].triggerAt = now;
-              hex.tris[leadA].target = 1;
-              hex.tris[leadB].triggerAt = now;
-              hex.tris[leadB].target = 1;
-              hex.tris[trailA].triggerAt = now;
-              hex.tris[trailA].target = 0.5;
-              hex.tris[trailB].triggerAt = now;
-              hex.tris[trailB].target = 0.5;
-            } else if (dist <= R * 1.9) {
-              // Surrounding ring: synchronized spinning blades
-              hex.tris[leadA].triggerAt = now;
-              hex.tris[leadA].target = Math.max(hex.tris[leadA].target, 0.45);
-            }
-          }
-        }
-
         // Process Middle-Click ctOS Digital Glitch / Scramble (multi-phase breach)
         if (now < glitchState.until) {
           const progress = (now - glitchState.start) / (glitchState.until - glitchState.start);
@@ -1443,29 +1315,6 @@
           glitchState.invertedTris = [];
         }
 
-        // Process active click pulses
-        for (let p = pulses.length - 1; p >= 0; p--) {
-          const pulse = pulses[p];
-          const elapsed = now - pulse.start;
-          const radius = elapsed * pulse.speed;
-          const band = config.hexRadius * 1.1;
-
-          for (let i = 0; i < hexagons.length; i++) {
-            const hex = hexagons[i];
-            if (pulse.side === "left" && hex.cx > pulse.x) continue;
-            if (pulse.side === "right" && hex.cx < pulse.x) continue;
-
-            const dist = Math.hypot(hex.cx - pulse.x, hex.cy - pulse.y);
-            if (Math.abs(dist - radius) < band) {
-              activateHex(hex, now, pulse.intensity || 0.95, 0, true);
-            }
-          }
-
-          if (radius > pulse.maxR) {
-            pulses.splice(p, 1);
-          }
-        }
-
         // Ambient ctOS Network Heartbeat & Autonomous Hubs (idle life)
         if (!bootState.active) {
           if (now >= nextHubRelocateAt) {
@@ -1481,45 +1330,24 @@
             nextHubPacketAt = now + 3200 + Math.random() * 2000;
           }
 
-          // Idle Surveillance Mode (after 15s without mouse input)
+          // Idle Surveillance Mode (after 15s without input)
           if (now - lastInputAt >= 15000 && now >= nextIdleSweepAt) {
             nextIdleSweepAt = now + 3800 + Math.random() * 1800;
-            if (Math.random() < 0.5) {
-              // Slow radar sweep from a random hub or screen center
-              const hub = networkHubs.length > 0
-                ? networkHubs[Math.floor(Math.random() * networkHubs.length)].hex
-                : null;
-              pulses.push({
-                x: hub ? hub.cx : width * 0.5,
-                y: hub ? hub.cy : height * 0.5,
-                side: "both",
-                start: now,
-                speed: 0.72,
-                intensity: 0.45,
-                maxR: Math.hypot(width, height),
-              });
-            } else {
-              // Mini circuit trace from a random visible point
-              const rx = width * (0.2 + Math.random() * 0.6);
-              const ry = height * (0.2 + Math.random() * 0.6);
-              triggerCircuitTrace(rx, ry, Math.random() < 0.5 ? "left" : "right");
-            }
+            const rx = width * (0.2 + Math.random() * 0.6);
+            const ry = height * (0.2 + Math.random() * 0.6);
+            triggerCircuitTrace(rx, ry, Math.random() < 0.5 ? "left" : "right");
           }
 
-          const hubInterval = (config.audioReactive && audioState.active)
-            ? Math.max(90, 380 / (1 + audioState.bass * 2.6))
-            : 380;
-          const hubBoost = (config.audioReactive && audioState.active) ? audioState.bass * 0.5 : 0;
           for (let i = 0; i < networkHubs.length; i++) {
             const hub = networkHubs[i];
-            if (now - hub.lastStep >= hubInterval) {
+            if (now - hub.lastStep >= 380) {
               hub.lastStep = now;
               hub.step = (hub.step + 1) % 6;
             }
             const lead = hub.hex.tris[hub.step];
             const trail = hub.hex.tris[(hub.step + 5) % 6];
-            lead.hubTarget = Math.max(lead.hubTarget, Math.min(1, 0.45 + hubBoost));
-            trail.hubTarget = Math.max(trail.hubTarget, Math.min(0.8, 0.22 + hubBoost * 0.5));
+            lead.hubTarget = Math.max(lead.hubTarget, 0.45);
+            trail.hubTarget = Math.max(trail.hubTarget, 0.22);
           }
         }
 
@@ -1587,45 +1415,6 @@
 
           if (tr.heads.length === 0 && !anyAlive) {
             traces.splice(t, 1);
-          }
-        }
-
-        // Process Surveillance Triangulation (Corner Lock-On)
-        const beamHalfW = config.hexRadius * 0.72;
-        const beamTrailLen = config.hexRadius * 3.4;
-        for (let t = triangulations.length - 1; t >= 0; t--) {
-          const triObj = triangulations[t];
-          const elapsed = now - triObj.start;
-          const progress = Math.min(1, elapsed / triObj.arriveMs);
-
-          for (let b = 0; b < triObj.beams.length; b++) {
-            const beam = triObj.beams[b];
-            const headDist = progress * beam.len;
-            const tailDist = Math.max(0, headDist - beamTrailLen);
-
-            for (let i = 0; i < hexagons.length; i++) {
-              const hex = hexagons[i];
-              const vx = hex.cx - beam.sx;
-              const vy = hex.cy - beam.sy;
-              const proj = vx * beam.dx + vy * beam.dy;
-
-              if (proj >= tailDist - config.hexRadius * 0.5 && proj <= headDist + config.hexRadius * 0.5) {
-                const perp = Math.abs(vx * -beam.dy + vy * beam.dx);
-                if (perp <= beamHalfW) {
-                  const alongFade = Math.max(0.45, 1 - (headDist - proj) / beamTrailLen);
-                  activateHex(hex, now, alongFade, 0, true);
-                }
-              }
-            }
-          }
-
-          if (progress >= 1 && !triObj.impacted) {
-            triObj.impacted = true;
-            const lockHex = findClosestHex(triObj.x, triObj.y);
-            if (lockHex) activateHex(lockHex, now, 1, 0, true);
-            sfxTriangulationLock();
-            triggerPulse(triObj.x, triObj.y, "both");
-            triangulations.splice(t, 1);
           }
         }
 
@@ -1704,33 +1493,13 @@
         ctx.fillStyle = isInverted ? config.secondary2 : config.primary1;
         ctx.fillRect(0, 0, width, height);
 
-        // Sample Microphone FFT if Mic Input is enabled
-        if (config.micReactive && micAnalyser && !bootState.active) {
-          micAnalyser.getByteFrequencyData(micBytes);
-          for (let i = 0; i < micBins.length; i++) {
-            micBins[i] = micBytes[i] / 255;
-          }
-          processAudioBins(micBins);
-        }
-
-        // Decay Music Reactive levels smoothly between audio callbacks
-        const musicOn = (config.audioReactive || config.micReactive) && !bootState.active && (now - audioState.lastAt < 350) && audioState.active;
-        if (!musicOn) {
-          audioState.bass *= 0.85;
-          audioState.mid *= 0.85;
-          audioState.high *= 0.85;
-          audioState.level *= 0.85;
-        }
-        audioState.beatFlash *= 0.86;
-
-        // Advance Matrix Falling Triangle streams (Cursor-Reactive + Beat-Synced)
+        // Advance Matrix Falling Triangle streams (Cursor-Reactive)
         const matrixDt = Math.min(50, Math.max(0, now - lastMatrixFrame));
         lastMatrixFrame = now;
         const rainActive = config.matrixRain && !bootState.active && matrixStreams.length > 0;
         const rainColHalfW = config.hexRadius * 0.45;
         if (rainActive) {
           const R = config.hexRadius;
-          const musicBoost = musicOn ? (1 + audioState.bass * 1.8) : 1;
           const glitchNow = now < glitchState.until;
           for (let s = 0; s < matrixStreams.length; s++) {
             const st = matrixStreams[s];
@@ -1745,23 +1514,13 @@
             }
             st.x += (targetX - st.x) * 0.22;
 
-            // Surge faster when hit by a click wave or glitch
+            // Surge faster during glitch
             if (glitchNow) {
               st.surge = Math.max(st.surge, 0.9);
-            } else {
-              for (let p = 0; p < pulses.length; p++) {
-                const pulse = pulses[p];
-                const pr = (now - pulse.start) * pulse.speed;
-                const d = Math.hypot(st.x - pulse.x, st.y - pulse.y);
-                if (Math.abs(d - pr) < R * 1.4) {
-                  st.surge = 1;
-                  break;
-                }
-              }
             }
             st.surge *= 0.94;
 
-            st.y += st.speed * config.matrixSpeed * musicBoost * (1 + st.surge * 2.2) * matrixDt;
+            st.y += st.speed * config.matrixSpeed * (1 + st.surge * 2.2) * matrixDt;
             if (st.y - st.len > height) {
               matrixStreams[s] = makeMatrixStream(true);
             }
@@ -1796,24 +1555,21 @@
             }
           }
 
-          // Subtle background ctOS fiber traffic drift & Matrix Falling Triangles (Music-Synced)
+          // Subtle background ctOS fiber traffic drift & Matrix Falling Triangles
           let fiberDrift = 0;
           let matrixVal = 0;
           if (!bootState.active) {
-            const fiberSpeed = musicOn ? (0.0012 + audioState.level * 0.0025) : 0.0012;
-            const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * fiberSpeed);
+            const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * 0.0012);
             if (wave > 0.2) {
-              const fiberPeak = musicOn ? (0.085 + audioState.mid * 0.45) : 0.085;
-              fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * Math.min(0.65, fiberPeak);
+              fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * 0.085;
             }
             if (rainActive) {
-              const rainBoost = musicOn ? audioState.high * 0.28 : 0;
               for (let s = 0; s < matrixStreams.length; s++) {
                 const st = matrixStreams[s];
                 if (Math.abs(tri.mx - st.x) < rainColHalfW && tri.my <= st.y && tri.my >= st.y - st.len) {
                   const headDist = st.y - tri.my;
                   const fade = 1 - headDist / st.len;
-                  const val = Math.min(1, (fade > 0.82 ? 0.92 : 0.12 + fade * 0.65) + st.surge * 0.25 + rainBoost);
+                  const val = Math.min(1, (fade > 0.82 ? 0.92 : 0.12 + fade * 0.65) + st.surge * 0.25);
                   if (val > matrixVal) matrixVal = val;
                 }
               }
@@ -1905,9 +1661,6 @@
               activeAmt = Math.max(activeAmt, wave);
             }
           }
-          if (st.isText && musicOn) {
-            activeAmt = Math.max(activeAmt, Math.min(0.85, audioState.beatFlash * 0.55 + audioState.bass * 0.35));
-          }
           const darkness = st.isText ? Math.abs(1 - activeAmt) : Math.max(p._active, p._ambient);
           const inv = p.inverted;
           const effectiveDark = darkness * (1 - inv) + (1 - darkness) * inv;
@@ -1964,95 +1717,50 @@
         e.preventDefault();
       });
 
+      function triggerInvertWave(x, y) {
+        isInverted = !isInverted;
+        sfxSwap(isInverted);
+        document.body.style.backgroundColor = isInverted ? config.secondary2 : config.primary1;
+        bootState.active = false;
+        bootState.outlineAlpha = 1;
+        clearTimeout(interaction.holdTimer);
+        clearTimeout(interaction.clickTimer);
+        interaction.clickTimer = null;
+        interaction.isDown = false;
+        interaction.isHolding = false;
+        interaction.button = -1;
+        interaction.lastClickTime = 0;
+        interaction.lastClickButton = -1;
+        interaction.clickStreak = 0;
+        clearPaintedArea();
+        invertWaves.push({
+          id: nextInvertWaveId++,
+          x,
+          y,
+          start: performance.now(),
+          speed: 1.5,
+          targetState: isInverted ? 1 : 0,
+          maxR: Math.hypot(width, height) + config.hexRadius * 2,
+        });
+      }
+
       function checkInvertCombo(e) {
         if ((e.buttons & 3) === 3) {
           if (!interaction.bothComboUsed) {
             interaction.bothComboUsed = true;
-            isInverted = !isInverted;
-            sfxSwap(isInverted);
-            document.body.style.backgroundColor = isInverted ? config.secondary2 : config.primary1;
-            bootState.active = false;
-            bootState.outlineAlpha = 1;
-            clearTimeout(interaction.holdTimer);
-            clearTimeout(interaction.clickTimer);
-            interaction.clickTimer = null;
-            interaction.isDown = false;
-            interaction.isHolding = false;
-            interaction.button = -1;
-            interaction.lastClickTime = 0;
-            interaction.lastClickButton = -1;
-            clearPaintedArea();
-            pulses = [];
-            invertWaves.push({
-              id: nextInvertWaveId++,
-              x: e.clientX,
-              y: e.clientY,
-              start: performance.now(),
-              speed: 1.5,
-              targetState: isInverted ? 1 : 0,
-              maxR: Math.hypot(width, height) + config.hexRadius * 2,
-            });
+            triggerInvertWave(e.clientX, e.clientY);
           }
           return true;
         }
         return false;
       }
 
-      function stepGridZoom(delta, x, y) {
-        const nextSize = Math.max(36, Math.min(160, config.hexRadius + delta));
-        if (nextSize === config.hexRadius) return;
-        config.hexRadius = nextSize;
-        syncSettingUI("hexRadius");
-        buildMesh();
-        triggerPulse(x, y, "both");
-      }
+      let lastPtrMoveAt = 0;
+      let lastPtrDownAt = 0;
+      let lastPtrDownBtn = -1;
+      let lastPtrUpAt = 0;
 
-      // Mouse events fire for every individual button press (needed when 2nd button is pressed while 1st is held)
-      window.addEventListener("mousedown", (e) => {
-        lastInputAt = performance.now();
-        nextIdleSweepAt = 0;
-        if (e.target.closest("#controls")) return;
-        if (e.button === 1) {
-          e.preventDefault();
-          triggerGlitch(e.clientX, e.clientY);
-          return;
-        }
-        if (e.button === 3 || e.button === 4) {
-          e.preventDefault();
-          stepGridZoom(e.button === 3 ? -12 : 12, e.clientX, e.clientY);
-          return;
-        }
-        checkInvertCombo(e);
-      });
-
-      window.addEventListener("auxclick", (e) => {
-        if (e.button === 3 || e.button === 4) {
-          e.preventDefault();
-        }
-      });
-
-      window.addEventListener("wheel", (e) => {
-        lastInputAt = performance.now();
-        nextIdleSweepAt = 0;
-        if (e.target.closest("#controls")) return;
-        e.preventDefault();
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-        pinwheelState.dir = e.deltaY > 0 ? 1 : -1;
-        pinwheelState.step = (pinwheelState.step + pinwheelState.dir + 6) % 6;
-        pinwheelState.until = performance.now() + 260;
-        sfxPinwheel(pinwheelState.dir);
-      }, { passive: false });
-
-      window.addEventListener("mouseup", (e) => {
-        if ((e.buttons & 3) !== 3) {
-          interaction.bothComboUsed = false;
-        }
-      });
-
-      // Pointer events (works in browser, Lively Wallpaper, and Wallpaper Engine)
-      window.addEventListener("pointermove", (e) => {
+      function handleInputMove(e) {
         const now = performance.now();
         lastInputAt = now;
         nextIdleSweepAt = 0;
@@ -2078,10 +1786,11 @@
             startHold();
           }
         }
-      });
+      }
 
-      window.addEventListener("pointerdown", (e) => {
-        if (e.target.closest("#controls")) return;
+      function handleInputDown(e) {
+        if (e.target && e.target.closest && e.target.closest("#controls")) return;
+        if (config.soundEnabled) ensureAudio();
         if (e.button !== 0 && e.button !== 2) return;
 
         const x = e.clientX;
@@ -2094,6 +1803,16 @@
         pointer.y = y;
         pointer.active = true;
 
+        // Desktop-safe modifier shortcuts on Left-click
+        if (e.button === 0 && e.shiftKey) {
+          triggerInvertWave(x, y);
+          return;
+        }
+        if (e.button === 0 && e.ctrlKey) {
+          triggerGlitch(x, y);
+          return;
+        }
+
         // Cheat code: Left + Right mouse buttons pressed together swaps Black <-> White
         if (checkInvertCombo(e)) return;
 
@@ -2103,29 +1822,71 @@
         interaction.downX = x;
         interaction.downY = y;
 
-        // Instant 0ms response on all clicks (no timer delay)
-        if (now - interaction.lastClickTime < 280 && interaction.lastClickButton === e.button) {
+        const traceSide = (e.button === 2 || e.altKey) ? "right" : "left";
+        const sameBtn = interaction.lastClickButton === e.button;
+        const withinChain = now - interaction.lastClickTime < 340;
+        interaction.clickStreak = (sameBtn && withinChain) ? (interaction.clickStreak || 1) + 1 : 1;
+        interaction.lastClickTime = now;
+        interaction.lastClickButton = e.button;
+
+        if (interaction.clickStreak >= 3 && e.button === 0) {
+          // Triple-click Left: Desktop-safe Black <-> White Invert
           traces = [];
-          interaction.lastClickTime = 0;
-          interaction.lastClickButton = -1;
-          triggerTriangulation(x, y);
-        } else {
-          interaction.lastClickTime = now;
-          interaction.lastClickButton = e.button;
-          triggerCircuitTrace(x, y, e.button === 2 ? "right" : "left");
+          triggerInvertWave(x, y);
+          return;
         }
+        triggerCircuitTrace(x, y, traceSide);
 
         clearTimeout(interaction.holdTimer);
         interaction.holdTimer = setTimeout(startHold, 120);
+      }
+
+      // Mouse events fire for every individual button press (needed when 2nd button is pressed while 1st is held & for Lively Win32 hooks)
+      window.addEventListener("mousedown", (e) => {
+        lastInputAt = performance.now();
+        nextIdleSweepAt = 0;
+        if (config.soundEnabled) ensureAudio();
+        if (e.target && e.target.closest && e.target.closest("#controls")) return;
+        if (e.button === 1) {
+          e.preventDefault();
+          triggerGlitch(e.clientX, e.clientY);
+          return;
+        }
+        if (checkInvertCombo(e)) return;
+        if (performance.now() - lastPtrDownAt > 16 || e.button !== lastPtrDownBtn) {
+          handleInputDown(e);
+        }
       });
 
-      function handlePointerRelease(e) {
+      window.addEventListener("mousemove", (e) => {
+        if (performance.now() - lastPtrMoveAt > 16) {
+          handleInputMove(e);
+        }
+      });
+
+      window.addEventListener("mouseup", (e) => {
         if ((e.buttons & 3) !== 3) {
           interaction.bothComboUsed = false;
         }
-        if ((e.buttons & 3) !== 0) return;
-        if (!interaction.isDown) return;
+        if (interaction.isDown && performance.now() - lastPtrUpAt > 16) {
+          handlePointerRelease(e);
+        }
+      });
 
+      // Pointer events (works in browser, Lively Wallpaper, and Wallpaper Engine)
+      window.addEventListener("pointermove", (e) => {
+        lastPtrMoveAt = performance.now();
+        handleInputMove(e);
+      });
+
+      window.addEventListener("pointerdown", (e) => {
+        lastPtrDownAt = performance.now();
+        lastPtrDownBtn = e.button;
+        handleInputDown(e);
+      });
+
+      function finishHold() {
+        if (!interaction.isDown) return;
         clearTimeout(interaction.holdTimer);
         const wasHolding = interaction.isHolding;
         const holdElapsed = performance.now() - interaction.holdStart;
@@ -2138,13 +1899,20 @@
           clearPaintedArea();
           lastUploadSoundStep = -1;
           if (holdElapsed >= 850) {
-            // Node Compromised shockwave + dual circuit traces
+            // Node Compromised dual circuit traces
             sfxUploadComplete();
-            triggerPulse(pointer.x, pointer.y, "both");
             triggerCircuitTrace(pointer.x, pointer.y, "left");
             triggerCircuitTrace(pointer.x, pointer.y, "right");
           }
         }
+      }
+
+      function handlePointerRelease(e) {
+        if ((e.buttons & 3) !== 3) {
+          interaction.bothComboUsed = false;
+        }
+        if ((e.buttons & 3) !== 0) return;
+        finishHold();
       }
 
       function resetPointerState() {
@@ -2157,7 +1925,10 @@
         clearPaintedArea();
       }
 
-      window.addEventListener("pointerup", handlePointerRelease);
+      window.addEventListener("pointerup", (e) => {
+        lastPtrUpAt = performance.now();
+        handlePointerRelease(e);
+      });
       window.addEventListener("pointercancel", resetPointerState);
       window.addEventListener("blur", resetPointerState);
 
@@ -2184,9 +1955,6 @@
         matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
         matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
         matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
-        audioReactive:    { id: "optAudioReactive", type: "bool", storage: "ctos_audio_reactive" },
-        micReactive:      { id: "optMicReactive", type: "bool", storage: "ctos_mic_reactive", onChange: (v) => (v ? startMicAudio() : stopMicAudio()) },
-        audioSens:        { id: "optAudioSens", valId: "valAudioSens", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_audio_sens" },
         customText:       { id: "optText", type: "text", storage: "ctos_mesh_text", onChange: updateTextMask },
         textFont:         { id: "optTextFont", type: "select", storage: "ctos_mesh_font", onChange: (v) => (document.fonts && document.fonts.load ? document.fonts.load(`900 ${config.textSize}px ${v}`).then(() => updateTextMask()) : updateTextMask()) },
         textPos:          { id: "optTextPos", type: "select", storage: "ctos_mesh_pos", onChange: updateTextMask },
@@ -2206,8 +1974,12 @@
       }
 
       function applySetting(name, val, fromLively = false) {
-        if (name === "btnPulse") {
-          triggerPulse(width / 2, height / 2);
+        if (name === "btnInvert") {
+          triggerInvertWave(width / 2, height / 2);
+          return;
+        }
+        if (name === "btnGlitch") {
+          triggerGlitch(width / 2, height / 2);
           return;
         }
         const s = SETTINGS[name];
@@ -2242,16 +2014,72 @@
         document.fonts.ready.then(() => updateTextMask());
       }
 
+      let keyHoldActive = false;
+
       window.addEventListener("keydown", (e) => {
+        if (config.soundEnabled) ensureAudio();
         if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT")) {
           if (document.activeElement.type === "text") return;
         }
-        if (e.key === "s" || e.key === "S") {
+        const now = performance.now();
+        lastInputAt = now;
+        nextIdleSweepAt = 0;
+
+        const ax = pointer.active ? pointer.x : width / 2;
+        const ay = pointer.active ? pointer.y : height / 2;
+        const k = e.key.toLowerCase();
+
+        // Virtual cursor movement via Arrow keys
+        const step = config.hexRadius * (e.shiftKey ? 1.5 : 0.65);
+        let dx = 0, dy = 0;
+        if (e.key === "ArrowLeft") dx = -step;
+        else if (e.key === "ArrowRight") dx = step;
+        else if (e.key === "ArrowUp") dy = -step;
+        else if (e.key === "ArrowDown") dy = step;
+        if (dx !== 0 || dy !== 0) {
+          e.preventDefault();
+          const nx = Math.max(0, Math.min(width, ax + dx));
+          const ny = Math.max(0, Math.min(height, ay + dy));
+          pointer.vx = dx * 0.04;
+          pointer.vy = dy * 0.04;
+          pointer.speed = Math.hypot(pointer.vx, pointer.vy);
+          pointer.x = nx;
+          pointer.y = ny;
+          pointer.active = true;
+          pointer.lastMove = now;
+          return;
+        }
+
+        if (k === "s") {
           controlsEl.classList.toggle("visible");
+        } else if (e.key === " " || e.key === "Enter" || k === "1") {
+          e.preventDefault();
+          triggerCircuitTrace(ax, ay, "left");
+        } else if (k === "c" || k === "2") {
+          triggerCircuitTrace(ax, ay, "right");
+        } else if (k === "i") {
+          triggerInvertWave(ax, ay);
+        } else if (k === "g") {
+          triggerGlitch(ax, ay);
+        } else if (k === "h" && !e.repeat) {
+          keyHoldActive = true;
+          pointer.x = ax;
+          pointer.y = ay;
+          pointer.active = true;
+          interaction.isDown = true;
+          startHold();
         }
       });
 
-      document.getElementById("btnPulse").addEventListener("click", () => applySetting("btnPulse", true));
+      window.addEventListener("keyup", (e) => {
+        if (e.key.toLowerCase() === "h" && keyHoldActive) {
+          keyHoldActive = false;
+          finishHold();
+        }
+      });
+
+      document.getElementById("btnInvert").addEventListener("click", () => applySetting("btnInvert", true));
+      document.getElementById("btnGlitch").addEventListener("click", () => applySetting("btnGlitch", true));
 
       document.getElementById("btnExport").addEventListener("click", () => {
         // Render a crisp 2560x1440 static snapshot
@@ -2303,102 +2131,9 @@
         updatePauseState();
       };
 
-      // Shared 0ms-latency FFT processor for both Lively System Audio and Laptop Microphone
-      function processAudioBins(audioArray) {
-        if (isPaused || bootState.active || !audioArray || audioArray.length === 0) return;
-
-        const n = audioArray.length;
-        const bassEnd = Math.min(n, Math.max(4, Math.floor(n * 0.1)));
-        const midEnd = Math.min(n, Math.max(bassEnd + 1, Math.floor(n * 0.38)));
-
-        let bSum = 0, mSum = 0, hSum = 0;
-        for (let i = 0; i < bassEnd; i++) bSum += audioArray[i];
-        for (let i = bassEnd; i < midEnd; i++) mSum += audioArray[i];
-        for (let i = midEnd; i < n; i++) hSum += audioArray[i];
-
-        const sens = config.audioSens;
-        const rawBass = Math.min(1, (bSum / bassEnd) * sens * 1.6);
-        const rawMid = Math.min(1, (mSum / Math.max(1, midEnd - bassEnd)) * sens * 2.0);
-        const rawHigh = Math.min(1, (hSum / Math.max(1, n - midEnd)) * sens * 2.6);
-        const rawLevel = Math.min(1, (rawBass * 0.5 + rawMid * 0.35 + rawHigh * 0.15));
-
-        const now = performance.now();
-        audioState.lastAt = now;
-        audioState.active = rawLevel > 0.015;
-
-        // Instant attack (0ms latency) and smooth decay
-        audioState.bass = rawBass > audioState.bass ? rawBass : audioState.bass * 0.84;
-        audioState.mid = rawMid > audioState.mid ? rawMid : audioState.mid * 0.84;
-        audioState.high = rawHigh > audioState.high ? rawHigh : audioState.high * 0.84;
-        audioState.level = rawLevel > audioState.level ? rawLevel : audioState.level * 0.86;
-
-        // Beat hit detection synced to kick/bass transients
-        audioState.bassAvg = audioState.bassAvg * 0.94 + rawBass * 0.06;
-        if (rawBass > audioState.bassAvg * 1.42 && rawBass > 0.22 && now - audioState.lastBeatAt > 170) {
-          audioState.lastBeatAt = now;
-          audioState.beatFlash = 1.0;
-          pulses.push({
-            x: width * 0.5,
-            y: height * 0.5,
-            side: "both",
-            start: now,
-            speed: 2.35,
-            intensity: Math.min(0.85, 0.35 + rawBass * 0.5),
-            maxR: Math.hypot(width * 0.5, height * 0.5) + config.hexRadius,
-          });
-        }
-      }
-
-      window.livelyAudioListener = (audioArray) => {
-        if (!config.audioReactive) return;
-        processAudioBins(audioArray);
-      };
-
-      // Laptop Microphone capture for external/room speakers
-      let micStream = null;
-      let micCtx = null;
-      let micAnalyser = null;
-      let micBytes = new Uint8Array(128);
-      let micBins = new Float32Array(128);
-
-      async function startMicAudio() {
-        if (micStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-        try {
-          micStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-          });
-          const AC = window.AudioContext || window.webkitAudioContext;
-          micCtx = new AC();
-          const src = micCtx.createMediaStreamSource(micStream);
-          micAnalyser = micCtx.createAnalyser();
-          micAnalyser.fftSize = 256;
-          micAnalyser.smoothingTimeConstant = 0.25;
-          src.connect(micAnalyser);
-          micBytes = new Uint8Array(micAnalyser.frequencyBinCount);
-          micBins = new Float32Array(micAnalyser.frequencyBinCount);
-        } catch {
-          config.micReactive = false;
-          syncSettingUI("micReactive");
-          localStorage.setItem("ctos_mic_reactive", "false");
-        }
-      }
-
-      function stopMicAudio() {
-        if (micStream) {
-          micStream.getTracks().forEach((t) => t.stop());
-          micStream = null;
-        }
-        if (micCtx) {
-          micCtx.close().catch(() => {});
-          micCtx = null;
-        }
-        micAnalyser = null;
-      }
-
       // Initialize
       resize();
       triggerBootSweep();
-      if (config.micReactive) startMicAudio();
       rafId = requestAnimationFrame(updateAndRender);
     })();
   </script>
