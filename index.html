@@ -1154,7 +1154,11 @@
       function strokeEdgePass(edgeList, lineW, getInv, skipEdge) {
         if (edgeList.length === 0) return;
         ctx.lineWidth = lineW;
-        const lightEdges = [];
+
+        // Quantize inverted/active edges into 17 buckets so thousands of edges draw in <= 17 batched stroke() calls
+        const buckets = Array.from({ length: 17 }, () => []);
+        let hasBuckets = false;
+
         ctx.strokeStyle = config.primary2;
         ctx.beginPath();
         for (let i = 0; i < edgeList.length; i++) {
@@ -1167,8 +1171,9 @@
           const maxInv = t1 ? Math.max(getInv(t0), getInv(t1)) : getInv(t0);
 
           if ((config.invertEdges || maxInv > 0.5) && maxDark > 0.45) {
-            e._dark = maxDark;
-            lightEdges.push(e);
+            const t = Math.min(1, (maxDark - 0.45) * 1.8);
+            buckets[Math.round(t * 16)].push(e);
+            hasBuckets = true;
           } else {
             ctx.moveTo(e.x0, e.y0);
             ctx.lineTo(e.x1, e.y1);
@@ -1176,16 +1181,18 @@
         }
         ctx.stroke();
 
-        if (lightEdges.length > 0) {
-          lightEdges.sort((a, b) => a._dark - b._dark);
+        if (hasBuckets) {
           const outlineScale = bootState.active ? bootState.outlineAlpha : 1;
-          for (let i = 0; i < lightEdges.length; i++) {
-            const e = lightEdges[i];
-            const t = Math.min(1, (e._dark - 0.45) * 1.8);
-            ctx.strokeStyle = lerpRgbStr(rgbP2, rgbS1, t, outlineScale);
+          for (let b = 0; b <= 16; b++) {
+            const list = buckets[b];
+            if (list.length === 0) continue;
+            ctx.strokeStyle = lerpRgbStr(rgbP2, rgbS1, b / 16, outlineScale);
             ctx.beginPath();
-            ctx.moveTo(e.x0, e.y0);
-            ctx.lineTo(e.x1, e.y1);
+            for (let i = 0; i < list.length; i++) {
+              const e = list[i];
+              ctx.moveTo(e.x0, e.y0);
+              ctx.lineTo(e.x1, e.y1);
+            }
             ctx.stroke();
           }
         }
@@ -1698,10 +1705,14 @@
             isInverted = !isInverted;
             sfxSwap(isInverted);
             document.body.style.backgroundColor = isInverted ? config.secondary2 : config.primary1;
+            bootState.active = false;
+            bootState.outlineAlpha = 1;
             clearTimeout(interaction.holdTimer);
             clearTimeout(interaction.clickTimer);
             interaction.clickTimer = null;
+            interaction.isDown = false;
             interaction.isHolding = false;
+            interaction.button = -1;
             interaction.lastClickTime = 0;
             interaction.lastClickButton = -1;
             clearPaintedArea();
@@ -1871,14 +1882,19 @@
         }
       }
 
-      window.addEventListener("pointerup", handlePointerRelease);
-      window.addEventListener("pointercancel", () => {
+      function resetPointerState() {
         clearTimeout(interaction.holdTimer);
         interaction.isDown = false;
         interaction.isHolding = false;
         interaction.button = -1;
+        interaction.bothComboUsed = false;
+        lastUploadSoundStep = -1;
         clearPaintedArea();
-      });
+      }
+
+      window.addEventListener("pointerup", handlePointerRelease);
+      window.addEventListener("pointercancel", resetPointerState);
+      window.addEventListener("blur", resetPointerState);
 
       window.addEventListener("pointerleave", () => {
         pointer.active = false;
