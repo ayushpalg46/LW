@@ -182,6 +182,13 @@
       <label><span>Hover Radius</span><span id="valRadius">1</span></label>
       <input type="range" id="optRadius" min="0" max="2" step="1" value="1" />
     </div>
+    <div class="ctrl-row">
+      <label><span>Hover &amp; Wake Focus</span></label>
+      <select id="optHoverMode">
+        <option value="triangle" selected>Triangle Focus</option>
+        <option value="hexagon">Hexagon Focus</option>
+      </select>
+    </div>
     <div class="color-grid">
       <div class="color-item"><span>1st Primary</span><input type="color" id="optP1" value="#ffffff" /></div>
       <div class="color-item"><span>2nd Primary</span><input type="color" id="optP2" value="#000000" /></div>
@@ -207,6 +214,10 @@
     <div class="ctrl-row checkbox">
       <input type="checkbox" id="optMatrixRain" checked />
       <label for="optMatrixRain" style="margin:0;cursor:pointer;">Matrix Falling Triangles</label>
+    </div>
+    <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optAutoDayNight" />
+      <label for="optAutoDayNight" style="margin:0;cursor:pointer;">Auto Day/Night Invert (7PM–6AM)</label>
     </div>
     <div class="ctrl-row" style="display:flex;gap:8px;">
       <div style="flex:1;">
@@ -322,6 +333,7 @@
         paintAttackSpeed: 0.035, // Slow, seamless hold/drag white -> black
         paintDecaySpeed: 0.022,  // Slow, seamless release black -> white
         neighborRadius: 1,     // 0 = exact hovered hex only, 1 = hex + soft neighbor falloff
+        hoverMode: localStorage.getItem("ctos_hover_mode") || "triangle",
         invertEdges: true,     // White hairlines inside black triangles so mesh stays visible
         soundEnabled: localStorage.getItem("ctos_sound") !== "false",
         soundVolume: Number(localStorage.getItem("ctos_sound_vol")) || 220,
@@ -329,6 +341,7 @@
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
+        autoDayNight: localStorage.getItem("ctos_auto_day_night") === "true",
         clickAnimMode: localStorage.getItem("ctos_click_anim") || "emp",
         dblClickAnimMode: localStorage.getItem("ctos_dblclick_anim") || "diamond",
         holdAnimMode: localStorage.getItem("ctos_hold_anim") || "perimeter",
@@ -423,6 +436,11 @@
       let hexStrobes = [];
       let breachImplosions = [];
       let diamondCrosses = [];
+      let shimmerTris = [];
+      let nextShimmerAt = 0;
+      let sectorScan = null;
+      let nextSectorScanAt = performance.now() + 8000;
+      let nextDayNightCheckAt = 0;
       let invertWaves = [];
       let nextInvertWaveId = 1;
 
@@ -795,6 +813,7 @@
       function buildMesh() {
         hexagons = [];
         triangles = [];
+        shimmerTris = [];
 
         const R = config.hexRadius;
         const dx = SQRT3 * R;
@@ -1073,11 +1092,13 @@
         const isActivelyMoving = !interaction.isDown && (now - pointer.lastMove < 140);
         const R = config.hexRadius;
         const maxDist = R * (
-          !isActivelyMoving || config.neighborRadius === 0
-            ? 0.92
-            : config.neighborRadius === 1
-              ? 1.85
-              : 2.85
+          !isActivelyMoving
+            ? 1.45
+            : config.neighborRadius === 0
+              ? 0.92
+              : config.neighborRadius === 1
+                ? 1.85
+                : 2.85
         );
         const maxDistSq = maxDist * maxDist;
 
@@ -1088,6 +1109,67 @@
         const s = pointer.speed || 1;
         const backX = -pointer.vx / s;
         const backY = -pointer.vy / s;
+
+        if (config.hoverMode === "triangle") {
+          const triPrimaryR = R * 0.56;
+          const triMaxR = !isActivelyMoving ? R * 1.45 : config.neighborRadius === 0 ? triPrimaryR : config.neighborRadius === 1 ? R * 1.25 : R * 2.05;
+          const triWakeHalfW = R * 0.42;
+          const breath = 0.14 + 0.08 * Math.sin(now * 0.004);
+          let closestTri = null;
+          let closestDist = Infinity;
+
+          for (let i = 0; i < triangles.length; i++) {
+            const tri = triangles[i];
+            if (tri.isSubdivided) continue;
+            const dist = Math.hypot(tri.mx - pointer.x, tri.my - pointer.y);
+            if (dist < closestDist) {
+              closestDist = dist;
+              closestTri = tri;
+            }
+          }
+
+          if (closestTri && closestDist <= R * 0.95) {
+            closestTri.triggerAt = now;
+            closestTri.target = Math.max(closestTri.target, 1);
+            if (isActivelyMoving) {
+              const triKey = `${Math.round(closestTri.mx)},${Math.round(closestTri.my)}`;
+              if (triKey !== lastHoveredHexId) {
+                lastHoveredHexId = triKey;
+                sfxHoverTick();
+              }
+            }
+          }
+
+          for (let i = 0; i < triangles.length; i++) {
+            const tri = triangles[i];
+            if (tri.isSubdivided || tri === closestTri) continue;
+            const dx = tri.mx - pointer.x;
+            const dy = tri.my - pointer.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist <= triMaxR) {
+              if (isActivelyMoving && config.neighborRadius > 0) {
+                const falloff = Math.max(0, 1 - Math.max(0, dist - triPrimaryR * 0.6) / (triMaxR - triPrimaryR * 0.6));
+                tri.triggerAt = now;
+                tri.target = Math.max(tri.target, Math.max(0.22, Math.min(0.75, falloff)));
+              } else if (!isActivelyMoving) {
+                tri.triggerAt = now;
+                tri.target = Math.max(tri.target, breath);
+              }
+            }
+            if (hasWake) {
+              const proj = dx * backX + dy * backY;
+              if (proj > R * 0.35 && proj <= wakeLen) {
+                const perp = Math.abs(dx * -backY + dy * backX);
+                if (perp <= triWakeHalfW) {
+                  tri.triggerAt = now;
+                  tri.target = Math.max(tri.target, Math.max(0.35, 1 - proj / wakeLen));
+                }
+              }
+            }
+          }
+          return;
+        }
 
         for (let i = 0; i < hexagons.length; i++) {
           const hex = hexagons[i];
@@ -1109,6 +1191,16 @@
               const falloff = 1 - (dist - R * 0.92) / (maxDist - R * 0.92);
               const intensity = Math.max(0.25, Math.min(0.85, falloff));
               activateHex(hex, now, intensity, (1 - falloff) * 40);
+            } else if (!isActivelyMoving) {
+              // Cursor Proximity Sensor: subtle breathing glow on nearby triangles at rest
+              const breath = 0.14 + 0.08 * Math.sin(now * 0.004);
+              for (let j = 0; j < 6; j++) {
+                const tri = hex.tris[j];
+                if (Math.hypot(tri.mx - pointer.x, tri.my - pointer.y) <= R * 1.45) {
+                  tri.triggerAt = now;
+                  tri.target = Math.max(tri.target, breath);
+                }
+              }
             }
           }
 
@@ -1782,6 +1874,63 @@
           if (now >= nextHubPacketAt) {
             spawnHubPacket(now);
             nextHubPacketAt = now + 3200 + Math.random() * 2000;
+          }
+
+          // Auto Day/Night Invert Wave (7:00 PM - 5:59 AM => Night/Inverted)
+          if (config.autoDayNight && now >= nextDayNightCheckAt) {
+            nextDayNightCheckAt = now + 10000;
+            const hr = new Date().getHours();
+            const shouldInvert = hr < 6 || hr >= 19;
+            if (isInverted !== shouldInvert) {
+              triggerInvertWave(width * 0.5, height * 0.5);
+            }
+          }
+
+          // Idle Data Shimmer (living 1-triangle packet blips)
+          if (now >= nextShimmerAt && triangles.length > 0) {
+            nextShimmerAt = now + 95 + Math.random() * 110;
+            const count = Math.random() < 0.4 ? 2 : 1;
+            for (let k = 0; k < count; k++) {
+              const tri = triangles[Math.floor(Math.random() * triangles.length)];
+              if (tri && !tri.isSubdivided) {
+                shimmerTris.push({ tri, until: now + 130, intensity: 0.18 + Math.random() * 0.22 });
+              }
+            }
+          }
+          for (let s = shimmerTris.length - 1; s >= 0; s--) {
+            const item = shimmerTris[s];
+            if (now > item.until) {
+              shimmerTris.splice(s, 1);
+            } else {
+              item.tri.triggerAt = now;
+              item.tri.target = Math.max(item.tri.target, item.intensity);
+            }
+          }
+
+          // Periodic ctOS Sector Scanline (slow 1-triangle-thin screen sweep)
+          if (!sectorScan && now >= nextSectorScanAt) {
+            const horizontal = Math.random() < 0.6;
+            sectorScan = { start: now, duration: 2200, horizontal };
+            nextSectorScanAt = now + 12000 + Math.random() * 6000;
+          }
+          if (sectorScan) {
+            const p = (now - sectorScan.start) / sectorScan.duration;
+            if (p > 1) {
+              sectorScan = null;
+            } else {
+              const pos = p * (sectorScan.horizontal ? width : height);
+              const halfW = config.hexRadius * 0.35;
+              for (let i = 0; i < triangles.length; i++) {
+                const tri = triangles[i];
+                if (tri.isSubdivided) continue;
+                const d = Math.abs((sectorScan.horizontal ? tri.mx : tri.my) - pos);
+                if (d <= halfW) {
+                  const val = 0.36 * (1 - d / halfW);
+                  tri.triggerAt = now;
+                  tri.target = Math.max(tri.target, val);
+                }
+              }
+            }
           }
 
           // Idle Surveillance Mode (after 15s without input)
@@ -2542,6 +2691,7 @@
         hexRadius:        { id: "optSize", valId: "valSize", type: "num", fmt: (v) => `${v}px`, onChange: buildMesh },
         lineWidth:        { id: "optLine", valId: "valLine", type: "num", fmt: (v) => `${v.toFixed(1)}px` },
         neighborRadius:   { id: "optRadius", valId: "valRadius", type: "num", fmt: String },
+        hoverMode:        { id: "optHoverMode", type: "select", storage: "ctos_hover_mode" },
         primary1:         { id: "optP1", type: "color", def: "#ffffff", storage: "ctos_c_p1", onChange: syncPaletteRgb },
         primary2:         { id: "optP2", type: "color", def: "#000000", storage: "ctos_c_p2", onChange: syncPaletteRgb },
         secondary1:       { id: "optS1", type: "color", def: "#ffffff", storage: "ctos_c_s1", onChange: syncPaletteRgb },
@@ -2553,6 +2703,7 @@
         matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
         matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
         matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
+        autoDayNight:     { id: "optAutoDayNight", type: "bool", storage: "ctos_auto_day_night", onChange: () => { nextDayNightCheckAt = 0; } },
         clickAnimMode:    { id: "optClickAnim", type: "select", storage: "ctos_click_anim" },
         dblClickAnimMode: { id: "optDblClickAnim", type: "select", storage: "ctos_dblclick_anim" },
         holdAnimMode:     { id: "optHoldAnim", type: "select", storage: "ctos_hold_anim" },

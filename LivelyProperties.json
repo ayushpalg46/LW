@@ -23,6 +23,15 @@
     "value": 1,
     "text": "Hover Radius"
   },
+  "hoverMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Hover & Wake Focus",
+    "items": [
+      "Triangle Focus",
+      "Hexagon Focus"
+    ]
+  },
   "primary1": {
     "type": "color",
     "value": "#ffffff",
@@ -89,6 +98,11 @@
     "step": 0.1,
     "value": 1.2,
     "text": "Rain Speed (x)"
+  },
+  "autoDayNight": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Auto Day/Night Invert (7PM-6AM)"
   },
   "clickAnimMode": {
     "type": "dropdown",
