@@ -666,6 +666,20 @@
         }));
       }
 
+      function pickFacingTri(hex, dx, dy) {
+        let best = hex.tris[0];
+        let bestDot = -Infinity;
+        for (let i = 0; i < 6; i++) {
+          const t = hex.tris[i];
+          const dot = (t.mx - hex.cx) * dx + (t.my - hex.cy) * dy;
+          if (dot > bestDot) {
+            bestDot = dot;
+            best = t;
+          }
+        }
+        return best;
+      }
+
       function spawnHubPacket(now) {
         if (networkHubs.length < 2) return;
         const fromIdx = Math.floor(Math.random() * networkHubs.length);
@@ -698,7 +712,10 @@
           intensityScale: 0.45,
           visited,
           heads: [{ hex: best, hops: 1 }],
-          trail: [{ hex: fromHex, born: now }, { hex: best, born: now }],
+          trail: [
+            { hex: fromHex, tri: pickFacingTri(fromHex, best.cx - fromHex.cx, best.cy - fromHex.cy), born: now },
+            { hex: best, tri: pickFacingTri(best, best.cx - fromHex.cx, best.cy - fromHex.cy), born: now },
+          ],
           lastHop: now,
           hopInterval: 58,
           maxHops: 4 + Math.floor(Math.random() * 4), // 4–7 hexagons
@@ -723,7 +740,10 @@
           intensityScale: 0.48,
           visited,
           heads: [{ hex: next, hops: 1 }],
-          trail: [{ hex: startHex, born: now }, { hex: next, born: now }],
+          trail: [
+            { hex: startHex, tri: pickFacingTri(startHex, next.cx - startHex.cx, next.cy - startHex.cy), born: now },
+            { hex: next, tri: pickFacingTri(next, next.cx - startHex.cx, next.cy - startHex.cy), born: now },
+          ],
           lastHop: now,
           hopInterval: 65,
           maxHops: 3 + Math.floor(Math.random() * 4), // 3–6 hexagons
@@ -1400,7 +1420,10 @@
           dirSign,
           visited,
           heads,
-          trail: [{ hex: startHex, born: now }, ...heads.map((h) => ({ hex: h.hex, born: now }))],
+          trail: [
+            { hex: startHex, tri: pickFacingTri(startHex, dirSign, 0), born: now },
+            ...heads.map((h) => ({ hex: h.hex, tri: pickFacingTri(h.hex, h.hex.cx - startHex.cx, h.hex.cy - startHex.cy), born: now })),
+          ],
           lastHop: now,
           hopInterval: 22,
           maxHops: 16,
@@ -1719,21 +1742,25 @@
           handleHover(now);
         }
 
-        // Process active click pulses
+        // Process active click pulses (individual triangle ring)
         for (let p = pulses.length - 1; p >= 0; p--) {
           const pulse = pulses[p];
           const elapsed = now - pulse.start;
           const radius = elapsed * pulse.speed;
-          const band = config.hexRadius * 1.1;
+          const band = config.hexRadius * 0.52;
 
-          for (let i = 0; i < hexagons.length; i++) {
-            const hex = hexagons[i];
-            if (pulse.side === "left" && hex.cx > pulse.x) continue;
-            if (pulse.side === "right" && hex.cx < pulse.x) continue;
+          for (let i = 0; i < triangles.length; i++) {
+            const tri = triangles[i];
+            if (tri.isSubdivided) continue;
+            if (pulse.side === "left" && tri.mx > pulse.x) continue;
+            if (pulse.side === "right" && tri.mx < pulse.x) continue;
 
-            const dist = Math.hypot(hex.cx - pulse.x, hex.cy - pulse.y);
-            if (Math.abs(dist - radius) < band) {
-              activateHex(hex, now, pulse.intensity || 0.95, 0, true);
+            const dist = Math.hypot(tri.mx - pulse.x, tri.my - pulse.y);
+            const dRing = Math.abs(dist - radius);
+            if (dRing < band) {
+              const intensity = (1 - dRing / band * 0.45) * (pulse.intensity || 0.95);
+              tri.triggerAt = now;
+              tri.target = Math.max(tri.target, intensity);
             }
           }
 
@@ -1830,21 +1857,21 @@
                   const branch = pool.find((n) => n.id !== pick.id);
                   if (branch) {
                     tr.visited.add(branch.id);
-                    tr.trail.push({ hex: branch, born: now });
+                    tr.trail.push({ hex: branch, tri: pickFacingTri(branch, branch.cx - head.hex.cx, branch.cy - head.hex.cy), born: now });
                     nextHeads.push({ hex: branch, hops: head.hops + 1 });
                   }
                 }
               }
 
               tr.visited.add(pick.id);
-              tr.trail.push({ hex: pick, born: now });
+              tr.trail.push({ hex: pick, tri: pickFacingTri(pick, pick.cx - head.hex.cx, pick.cy - head.hex.cy), born: now });
               nextHeads.push({ hex: pick, hops: head.hops + 1 });
             }
 
             tr.heads = nextHeads;
           }
 
-          // Render active trail nodes
+          // Render active trail nodes (individual facing triangles)
           let anyAlive = false;
           const scale = tr.intensityScale || 1;
           for (let i = 0; i < tr.trail.length; i++) {
@@ -1853,7 +1880,9 @@
             if (age < tr.fadeMs) {
               anyAlive = true;
               const intensity = Math.max(0.25, 1 - age / tr.fadeMs) * scale;
-              activateHex(node.hex, now, intensity, 0, true);
+              const tri = node.tri || node.hex.tris[0];
+              tri.triggerAt = now;
+              tri.target = Math.max(tri.target, intensity);
             }
           }
 
@@ -1984,13 +2013,11 @@
               const powerR = pPower * maxR;
               const targetInv = isInverted ? 1 : 0;
 
-              for (let i = 0; i < hexagons.length; i++) {
-                const hex = hexagons[i];
-                const dist = Math.hypot(hex.cx - cx, hex.cy - cy);
+              for (let i = 0; i < triangles.length; i++) {
+                const tri = triangles[i];
+                const dist = Math.hypot(tri.mx - cx, tri.my - cy);
                 if (dist <= powerR) {
-                  for (let j = 0; j < 6; j++) {
-                    hex.tris[j].invertTarget = targetInv;
-                  }
+                  tri.invertTarget = targetInv;
                 }
               }
             }
