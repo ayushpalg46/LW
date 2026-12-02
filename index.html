@@ -847,7 +847,10 @@
 
       function spawnSiegeTrail(type, now) {
         if (networkHubs.length === 0 || subTris.length === 0) return;
-        const hubs = networkHubs.filter((_, idx) => (type === "attack" ? idx % 2 === 0 : idx % 2 === 1));
+        const mid = Math.floor(networkHubs.length / 2);
+        const hubs = type === "attack"
+          ? networkHubs.slice(0, Math.max(1, mid))
+          : networkHubs.slice(mid);
         const poolHubs = hubs.length > 0 ? hubs : networkHubs;
         const hub = poolHubs[Math.floor(Math.random() * poolHubs.length)];
 
@@ -2133,15 +2136,15 @@
             nextHubPacketAt = now + 3200 + Math.random() * 2000;
           }
 
-          // Text Siege: Half of Network Hubs attack Mesh Text, other half repair damaged sub-triangles
+          // Text Siege: Even 50/50 balance between Attack and Repair hubs & fire rates
           if (config.textSiege && subTris.length > 0 && networkHubs.length > 0) {
             if (now >= nextAttackSiegeAt) {
               spawnSiegeTrail("attack", now);
-              nextAttackSiegeAt = now + 900 + Math.random() * 550;
+              nextAttackSiegeAt = now + 1000 + Math.random() * 450;
             }
             if (now >= nextRepairSiegeAt) {
               spawnSiegeTrail("repair", now);
-              nextRepairSiegeAt = now + 1050 + Math.random() * 500;
+              nextRepairSiegeAt = now + 1000 + Math.random() * 450;
             }
           } else if (!config.textSiege && siegeTrails.length > 0) {
             siegeTrails = [];
@@ -2759,21 +2762,22 @@
           ctx.restore();
         }
 
-        // Pass 1c: Fill active siege sub-triangles inside mesh triangles
+        // Pass 1c: Fill active siege sub-triangles inside mesh triangles (Red = Attack, Blue = Repair)
         if (config.textSiege && siegeTrails.length > 0) {
           const tailLen = 7;
           ctx.lineWidth = Math.min(0.55, Math.max(0.35, config.lineWidth * 0.18));
           for (let s = 0; s < siegeTrails.length; s++) {
             const tr = siegeTrails[s];
-            const peak = tr.type === "attack" ? 0.95 : 0.72;
+            const col = tr.type === "attack"
+              ? (isInverted ? "255, 80, 95" : "210, 30, 45")
+              : (isInverted ? "120, 235, 255" : "0, 145, 210");
             for (let k = tailLen - 1; k >= 0; k--) {
               const idx = tr.headIdx - k;
               if (idx < 0 || idx >= tr.pathSubs.length) continue;
               const sub = tr.pathSubs[idx];
-              const intensity = Math.max(sub.parent._active, peak * (1 - k / tailLen));
               const inv = sub.parent.inverted;
-              const effectiveDark = intensity * (1 - inv) + (1 - intensity) * inv;
-              ctx.fillStyle = lerpRgbStr(rgbP1, rgbS2, effectiveDark);
+              const alpha = (1 - k / tailLen) * 0.92;
+              ctx.fillStyle = `rgba(${col},${alpha})`;
               ctx.beginPath();
               ctx.moveTo(sub.x0, sub.y0);
               ctx.lineTo(sub.x1, sub.y1);
