@@ -252,30 +252,6 @@
     "value": 20,
     "text": "Background Image Opacity (%)"
   },
-  "glassMode": {
-    "type": "dropdown",
-    "value": 0,
-    "text": "Panel Glassmorphism",
-    "items": [
-      "Adaptive Glass",
-      "Dark Smoked Glass",
-      "Light Frosted Glass",
-      "Solid Classic"
-    ]
-  },
-  "glassBlur": {
-    "type": "slider",
-    "min": 0,
-    "max": 30,
-    "step": 1,
-    "value": 18,
-    "text": "Glass Blur (px)"
-  },
-  "glassLens": {
-    "type": "checkbox",
-    "value": false,
-    "text": "Frosted Glass Cursor Lens"
-  },
   "btnPulse": {
     "type": "button",
     "value": "Trigger Pulse",

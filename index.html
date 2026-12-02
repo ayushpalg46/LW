@@ -34,7 +34,6 @@
       position: fixed;
       bottom: 24px;
       right: 24px;
-      --glass-blur: 18px;
       background: rgba(255, 255, 255, 0.94);
       border: 1.5px solid #000000;
       padding: 16px 18px;
@@ -47,76 +46,6 @@
       display: none;
       z-index: 10;
       box-shadow: 6px 6px 0px #000000;
-      transition: background 0.25s, color 0.25s, border-color 0.25s;
-    }
-
-    #controls.glass-light {
-      background: rgba(255, 255, 255, 0.42);
-      border: 1px solid rgba(0, 0, 0, 0.22);
-      color: #000000;
-      backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-    }
-
-    #controls.glass-dark {
-      background: rgba(12, 16, 22, 0.58);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      color: #f4f6f9;
-      backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-    }
-
-    #controls.glass-dark h2 {
-      border-bottom-color: rgba(255, 255, 255, 0.22);
-    }
-
-    #controls.glass-dark input[type="text"],
-    #controls.glass-dark select,
-    #controls.glass-dark .ctrl-actions button,
-    #controls.glass-dark #btnClearImg {
-      background: rgba(255, 255, 255, 0.10);
-      color: #f4f6f9;
-      border-color: rgba(255, 255, 255, 0.28);
-    }
-
-    #controls.glass-dark select option {
-      background: #10141b;
-      color: #f4f6f9;
-    }
-
-    #controls.glass-dark .ctrl-actions button:hover {
-      background: #ffffff;
-      color: #000000;
-    }
-
-    #controls.glass-dark input[type="range"] {
-      accent-color: #ffffff;
-    }
-
-    #controls.glass-light input[type="text"],
-    #controls.glass-light select,
-    #controls.glass-light .ctrl-actions button,
-    #controls.glass-light #btnClearImg {
-      background: rgba(255, 255, 255, 0.52);
-      border-color: rgba(0, 0, 0, 0.25);
-    }
-
-    #glassLens {
-      position: fixed;
-      width: 150px;
-      height: 150px;
-      border-radius: 50%;
-      pointer-events: none;
-      display: none;
-      transform: translate(-50%, -50%);
-      backdrop-filter: blur(10px) saturate(140%);
-      -webkit-backdrop-filter: blur(10px) saturate(140%);
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(128, 128, 128, 0.35);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 24px rgba(0, 0, 0, 0.14);
-      z-index: 8;
     }
 
     #controls.visible {
@@ -237,7 +166,6 @@
 </head>
 <body>
   <canvas id="meshCanvas"></canvas>
-  <div id="glassLens"></div>
 
   <div id="controls" aria-hidden="true">
     <h2>
@@ -417,25 +345,6 @@
       <label><span>BG Opacity</span><span id="valImgOpacity">20%</span></label>
       <input type="range" id="optImgOpacity" min="5" max="60" step="1" value="20" />
     </div>
-    <div class="ctrl-row" style="display:flex;gap:8px;">
-      <div style="flex:1;">
-        <label><span>Panel Glass</span></label>
-        <select id="optGlassMode">
-          <option value="adaptive" selected>Adaptive Glass</option>
-          <option value="dark">Dark Smoked</option>
-          <option value="light">Light Frosted</option>
-          <option value="solid">Solid Classic</option>
-        </select>
-      </div>
-      <div style="flex:1;">
-        <label><span>Glass Blur</span><span id="valGlassBlur">18px</span></label>
-        <input type="range" id="optGlassBlur" min="0" max="30" step="1" value="18" />
-      </div>
-    </div>
-    <div class="ctrl-row checkbox">
-      <input type="checkbox" id="optGlassLens" />
-      <label for="optGlassLens" style="margin:0;cursor:pointer;">Frosted Glass Cursor Lens</label>
-    </div>
     <div class="ctrl-actions">
       <button id="btnPulse">Pulse</button>
       <button id="btnInvert">Invert</button>
@@ -492,9 +401,6 @@
         imgSize: Number(localStorage.getItem("ctos_img_size")) || 260,
         imgOpacity: Number(localStorage.getItem("ctos_img_opacity")) || 20,
         imgSrc: localStorage.getItem("ctos_img_data") || "",
-        glassMode: localStorage.getItem("ctos_glass_mode") || "adaptive",
-        glassBlur: localStorage.getItem("ctos_glass_blur") !== null ? Number(localStorage.getItem("ctos_glass_blur")) : 18,
-        glassLens: localStorage.getItem("ctos_glass_lens") === "true",
       };
 
       let matrixStreams = [];
@@ -2724,7 +2630,6 @@
 
       function triggerInvertWave(x, y) {
         isInverted = !isInverted;
-        syncGlassTheme();
         sfxSwap(isInverted);
         document.body.style.backgroundColor = isInverted ? config.secondary2 : config.primary1;
         bootState.active = false;
@@ -2783,11 +2688,6 @@
         pointer.y = e.clientY;
         pointer.active = true;
         pointer.lastMove = now;
-        if (config.glassLens) {
-          glassLensEl.style.left = `${pointer.x}px`;
-          glassLensEl.style.top = `${pointer.y}px`;
-          glassLensEl.style.display = "block";
-        }
 
         if (checkInvertCombo(e)) return;
 
@@ -2939,27 +2839,12 @@
 
       window.addEventListener("pointerleave", () => {
         pointer.active = false;
-        glassLensEl.style.display = "none";
       });
 
       window.addEventListener("resize", resize);
 
       // Controls panel toggle & declarative settings bindings
       const controlsEl = document.getElementById("controls");
-      const glassLensEl = document.getElementById("glassLens");
-
-      function syncGlassTheme() {
-        controlsEl.classList.remove("glass-light", "glass-dark");
-        controlsEl.style.setProperty("--glass-blur", `${config.glassBlur}px`);
-        if (config.glassMode === "dark" || (config.glassMode === "adaptive" && isInverted)) {
-          controlsEl.classList.add("glass-dark");
-        } else if (config.glassMode === "light" || (config.glassMode === "adaptive" && !isInverted)) {
-          controlsEl.classList.add("glass-light");
-        }
-        glassLensEl.style.display = (config.glassLens && pointer.active) ? "block" : "none";
-        glassLensEl.style.backdropFilter = `blur(${Math.max(4, Math.round(config.glassBlur * 0.65))}px) saturate(140%)`;
-        glassLensEl.style.webkitBackdropFilter = glassLensEl.style.backdropFilter;
-      }
       const SETTINGS = {
         hexRadius:        { id: "optSize", valId: "valSize", type: "num", fmt: (v) => `${v}px`, onChange: buildMesh },
         lineWidth:        { id: "optLine", valId: "valLine", type: "num", fmt: (v) => `${v.toFixed(1)}px` },
@@ -2992,9 +2877,6 @@
         imgPos:           { id: "optImgPos", type: "select", storage: "ctos_img_pos", onChange: updateTextMask },
         imgSize:          { id: "optImgSize", valId: "valImgSize", type: "num", fmt: (v) => `${v}px`, storage: "ctos_img_size", onChange: updateTextMask },
         imgOpacity:       { id: "optImgOpacity", valId: "valImgOpacity", type: "num", fmt: (v) => `${v}%`, storage: "ctos_img_opacity" },
-        glassMode:        { id: "optGlassMode", type: "select", storage: "ctos_glass_mode", onChange: syncGlassTheme },
-        glassBlur:        { id: "optGlassBlur", valId: "valGlassBlur", type: "num", fmt: (v) => `${v}px`, storage: "ctos_glass_blur", onChange: syncGlassTheme },
-        glassLens:        { id: "optGlassLens", type: "bool", storage: "ctos_glass_lens", onChange: syncGlassTheme },
       };
 
       function syncSettingUI(name) {
@@ -3186,7 +3068,6 @@
       });
 
       // Initialize
-      syncGlassTheme();
       if (config.imgSrc) loadMeshImage(config.imgSrc, false);
       resize();
       triggerBootSweep();
