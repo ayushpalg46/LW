@@ -223,6 +223,20 @@
     "value": 1.0,
     "text": "Text Anim Speed (x)"
   },
+  "textSiege": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Text Siege (Hub Attack/Repair)"
+  },
+  "textDamageStyle": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Text Siege Damage Style",
+    "items": [
+      "Eaten Away",
+      "Hollow Out"
+    ]
+  },
   "imgMode": {
     "type": "dropdown",
     "value": 0,
