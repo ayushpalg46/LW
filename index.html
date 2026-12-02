@@ -176,7 +176,7 @@
     </div>
     <div class="ctrl-row">
       <label><span>Line Width</span><span id="valLine">3.2px</span></label>
-      <input type="range" id="optLine" min="0.5" max="25" step="0.1" value="3.2" />
+      <input type="range" id="optLine" min="0" max="25" step="0.1" value="3.2" />
     </div>
     <div class="ctrl-row">
       <label><span>Hover Radius</span><span id="valRadius">1</span></label>
@@ -217,6 +217,32 @@
         <label><span>Rain Speed</span><span id="valMatrixSpeed">1.2x</span></label>
         <input type="range" id="optMatrixSpeed" min="0.4" max="3.0" step="0.1" value="1.2" />
       </div>
+    </div>
+    <div class="ctrl-row">
+      <label><span>Single Click Animation</span></label>
+      <select id="optClickAnim">
+        <option value="emp" selected>EMP Node Burst</option>
+        <option value="spiral">Hexagon Spiral Relay</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label><span>Double Click Animation</span></label>
+      <select id="optDblClickAnim">
+        <option value="diamond" selected>ctOS Diamond Cross-Burst</option>
+        <option value="orbital">Orbital Ring Chase</option>
+        <option value="implosion">ctOS Breach Implosion</option>
+        <option value="strobe">Local Hex Strobe</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label><span>Hold &amp; Drag Animation</span></label>
+      <select id="optHoldAnim">
+        <option value="siphon2">Data Siphon Vortex (2-Ring)</option>
+        <option value="siphon">Data Siphon Vortex (Triangle)</option>
+        <option value="wheel">Hack Upload Wheel</option>
+        <option value="radar">Dual-Beam Radar Brush</option>
+        <option value="perimeter" selected>ctOS Perimeter Lockdown</option>
+      </select>
     </div>
     <div class="ctrl-row">
       <label><span>Mesh Text</span></label>
@@ -275,10 +301,10 @@
       <button id="btnExport">Save 1440p PNG</button>
     </div>
     <div class="hint">
-      <b>Mouse:</b> Hover, Left/Right Trace, 2x Triangulate, 3x/L+R Invert, Hold Upload<br />
+      <b>Mouse:</b> Hover, Click: Single Click Anim, 2x: Double Click Anim, 3x/L+R Invert, Hold Upload<br />
       <b>Keyboard Only:</b><br />
       Arrows (Shift=Fast): Move Cursor &amp; Hover<br />
-      Space/Enter: Left Trace | C: Cyan Trace | T: Triangulate<br />
+      Space/Enter: Single Click Anim | T: Double Click Anim<br />
       I: Invert | Hold H: Hack Upload | P: Pulse | S: Menu
     </div>
   </div>
@@ -303,6 +329,9 @@
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
+        clickAnimMode: localStorage.getItem("ctos_click_anim") || "emp",
+        dblClickAnimMode: localStorage.getItem("ctos_dblclick_anim") || "diamond",
+        holdAnimMode: localStorage.getItem("ctos_hold_anim") || "perimeter",
         primary1: localStorage.getItem("ctos_c_p1") || "#ffffff",
         primary2: localStorage.getItem("ctos_c_p2") || "#000000",
         secondary1: localStorage.getItem("ctos_c_s1") || "#ffffff",
@@ -388,7 +417,12 @@
       let subEdges = [];
       let pulses = [];
       let traces = [];
-      let triangulations = [];
+      let empBursts = [];
+      let spiralRelays = [];
+      let orbitalChases = [];
+      let hexStrobes = [];
+      let breachImplosions = [];
+      let diamondCrosses = [];
       let invertWaves = [];
       let nextInvertWaveId = 1;
 
@@ -532,16 +566,6 @@
         playTone(62, 28, 0.45, "sine", 0.32 * intensity, 0.015);
       }
 
-      function sfxTriangulationSweep() {
-        playTone(360, 1080, 0.36, "sawtooth", 0.10);
-      }
-
-      function sfxTriangulationLock() {
-        playTone(1360, 1840, 0.09, "triangle", 0.24, 0);
-        playTone(1840, 1840, 0.11, "sine", 0.20, 0.055);
-        sfxLightningStrike(1.0);
-      }
-
       function sfxUploadStep(step) {
         playTone(560 + step * 105, 620 + step * 105, 0.055, "triangle", 0.15);
       }
@@ -555,6 +579,38 @@
       function sfxSwap(toInverted) {
         playTone(toInverted ? 760 : 280, toInverted ? 240 : 800, 0.24, "triangle", 0.22);
         sfxLightningStrike(0.9);
+      }
+
+      function sfxEmpBurst() {
+        playTone(1240, 180, 0.09, "sawtooth", 0.16, 0);
+        playTone(75, 36, 0.14, "sine", 0.22, 0.01);
+      }
+
+      function sfxSpiralRelay() {
+        playTone(960, 1440, 0.045, "triangle", 0.14, 0);
+        playTone(1440, 1920, 0.05, "sine", 0.10, 0.035);
+      }
+
+      function sfxOrbitalChase() {
+        playTone(880, 1320, 0.05, "triangle", 0.14, 0);
+        playTone(1320, 1760, 0.06, "sine", 0.10, 0.05);
+      }
+
+      function sfxHexStrobe() {
+        playTone(1320, 1320, 0.025, "square", 0.09, 0);
+        playTone(1680, 1680, 0.025, "square", 0.09, 0.105);
+        playTone(1960, 1960, 0.03, "square", 0.11, 0.21);
+      }
+
+      function sfxBreachImplosion() {
+        playTone(420, 1400, 0.17, "sawtooth", 0.11, 0);
+        playTone(1580, 1980, 0.06, "triangle", 0.20, 0.18);
+        playTone(72, 34, 0.16, "sine", 0.24, 0.18);
+      }
+
+      function sfxDiamondCross() {
+        playTone(1120, 1680, 0.05, "triangle", 0.15, 0);
+        playTone(1480, 820, 0.09, "sine", 0.12, 0.16);
       }
 
       function triggerBootSweep() {
@@ -1076,6 +1132,247 @@
         return best;
       }
 
+      function triggerEmpBurst(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex) return;
+
+        const now = performance.now();
+        const visited = new Set([centerHex.id]);
+        const ring1 = [];
+        const ring2 = [];
+
+        for (let i = 0; i < centerHex.neighbors.length; i++) {
+          const nb = centerHex.neighbors[i];
+          if (!visited.has(nb.id)) {
+            visited.add(nb.id);
+            ring1.push(nb);
+          }
+        }
+        for (let i = 0; i < ring1.length; i++) {
+          const hex = ring1[i];
+          for (let j = 0; j < hex.neighbors.length; j++) {
+            const nb = hex.neighbors[j];
+            if (!visited.has(nb.id)) {
+              visited.add(nb.id);
+              ring2.push(nb);
+            }
+          }
+        }
+
+        const tris = [];
+        const addHex = (hex, chance, minInt, maxInt, minHold, maxHold) => {
+          for (let j = 0; j < 6; j++) {
+            if (Math.random() < chance) {
+              const tri = hex.tris[j];
+              const intensity = minInt + Math.random() * (maxInt - minInt);
+              tri.value = Math.max(tri.value, intensity); // Instant crisp digital pop
+              tris.push({
+                tri,
+                intensity,
+                holdUntil: now + minHold + Math.random() * (maxHold - minHold),
+              });
+            }
+          }
+        };
+
+        addHex(centerHex, 1.0, 1.0, 1.0, 220, 380);
+        for (let i = 0; i < ring1.length; i++) addHex(ring1[i], 0.75, 0.85, 1.0, 140, 360);
+        for (let i = 0; i < ring2.length; i++) addHex(ring2[i], 0.45, 0.6, 0.9, 90, 340);
+
+        empBursts.push({ tris, until: now + 400 });
+        sfxEmpBurst();
+      }
+
+      function triggerSpiralRelay(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex) return;
+
+        const now = performance.now();
+        const visited = new Set([centerHex.id]);
+        const queue = [{ hex: centerHex, ring: 0 }];
+        const nodes = [];
+        let maxEnd = now;
+
+        for (let q = 0; q < queue.length; q++) {
+          const { hex, ring } = queue[q];
+          const ringDelay = ring * 70;
+          const intensity = Math.max(0.32, 1 - ring * 0.22);
+          const angle = ring === 0
+            ? 0
+            : Math.atan2(hex.cy - centerHex.cy, hex.cx - centerHex.cx);
+          const startIdx = ring === 0
+            ? 0
+            : ((Math.round(angle / (Math.PI / 3)) % 6) + 6) % 6;
+
+          for (let step = 0; step < 6; step++) {
+            const tri = hex.tris[(startIdx + step) % 6];
+            const startAt = now + ringDelay + step * 18;
+            const endAt = startAt + 130;
+            if (endAt > maxEnd) maxEnd = endAt;
+            nodes.push({ tri, startAt, endAt, intensity });
+          }
+
+          if (ring < 3) {
+            for (let n = 0; n < hex.neighbors.length; n++) {
+              const nb = hex.neighbors[n];
+              if (!visited.has(nb.id)) {
+                visited.add(nb.id);
+                queue.push({ hex: nb, ring: ring + 1 });
+              }
+            }
+          }
+        }
+
+        spiralRelays.push({ nodes, until: maxEnd });
+        sfxSpiralRelay();
+      }
+
+      function triggerSingleClick(x, y) {
+        if (config.clickAnimMode === "spiral") triggerSpiralRelay(x, y);
+        else triggerEmpBurst(x, y);
+      }
+
+      function triggerOrbitalChase(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex || centerHex.neighbors.length === 0) return;
+
+        const ring = [...centerHex.neighbors].sort(
+          (a, b) => Math.atan2(a.cy - centerHex.cy, a.cx - centerHex.cx)
+            - Math.atan2(b.cy - centerHex.cy, b.cx - centerHex.cx)
+        );
+        orbitalChases.push({
+          centerHex,
+          ring,
+          start: performance.now(),
+          duration: 450,
+        });
+        sfxOrbitalChase();
+      }
+
+      function triggerHexStrobe(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex) return;
+
+        const visited = new Set([centerHex.id]);
+        const ring1 = [];
+        const ring2 = [];
+        for (let i = 0; i < centerHex.neighbors.length; i++) {
+          const nb = centerHex.neighbors[i];
+          if (!visited.has(nb.id)) {
+            visited.add(nb.id);
+            ring1.push(nb);
+          }
+        }
+        for (let i = 0; i < ring1.length; i++) {
+          const hex = ring1[i];
+          for (let j = 0; j < hex.neighbors.length; j++) {
+            const nb = hex.neighbors[j];
+            if (!visited.has(nb.id)) {
+              visited.add(nb.id);
+              ring2.push(nb);
+            }
+          }
+        }
+
+        hexStrobes.push({
+          centerHex,
+          ring1,
+          ring2,
+          start: performance.now(),
+          duration: 320,
+        });
+        sfxHexStrobe();
+      }
+
+      function triggerBreachImplosion(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex) return;
+
+        const visited = new Set([centerHex.id]);
+        const ring1 = [];
+        const ring2 = [];
+        for (let i = 0; i < centerHex.neighbors.length; i++) {
+          const nb = centerHex.neighbors[i];
+          if (!visited.has(nb.id)) {
+            visited.add(nb.id);
+            ring1.push(nb);
+          }
+        }
+        for (let i = 0; i < ring1.length; i++) {
+          const hex = ring1[i];
+          for (let j = 0; j < hex.neighbors.length; j++) {
+            const nb = hex.neighbors[j];
+            if (!visited.has(nb.id)) {
+              visited.add(nb.id);
+              ring2.push(nb);
+            }
+          }
+        }
+
+        breachImplosions.push({
+          centerHex,
+          ring1,
+          ring2,
+          start: performance.now(),
+          duration: 360,
+        });
+        sfxBreachImplosion();
+      }
+
+      function triggerDiamondCross(x, y) {
+        const centerHex = findClosestHex(x, y);
+        if (!centerHex) return;
+
+        const dirs = [
+          { dx: 0, dy: -1 },
+          { dx: 1, dy: 0 },
+          { dx: 0, dy: 1 },
+          { dx: -1, dy: 0 },
+        ];
+        const armNodes = [];
+        for (let d = 0; d < dirs.length; d++) {
+          const { dx, dy } = dirs[d];
+          let cur = centerHex;
+          const seen = new Set([centerHex.id]);
+          for (let step = 1; step <= 4; step++) {
+            let best = null;
+            let bestDot = 0;
+            for (let i = 0; i < cur.neighbors.length; i++) {
+              const nb = cur.neighbors[i];
+              if (seen.has(nb.id)) continue;
+              const dot = (nb.cx - cur.cx) * dx + (nb.cy - cur.cy) * dy;
+              if (dot > bestDot) {
+                bestDot = dot;
+                best = nb;
+              }
+            }
+            if (!best) break;
+            seen.add(best.id);
+            cur = best;
+            armNodes.push({
+              hex: best,
+              delay: step * 38,
+              intensity: Math.max(0.45, 1.05 - step * 0.14),
+            });
+          }
+        }
+
+        diamondCrosses.push({
+          centerHex,
+          armNodes,
+          start: performance.now(),
+          duration: 380,
+        });
+        sfxDiamondCross();
+      }
+
+      function triggerDoubleClick(x, y) {
+        if (config.dblClickAnimMode === "orbital") triggerOrbitalChase(x, y);
+        else if (config.dblClickAnimMode === "implosion") triggerBreachImplosion(x, y);
+        else if (config.dblClickAnimMode === "strobe") triggerHexStrobe(x, y);
+        else triggerDiamondCross(x, y);
+      }
+
       function triggerCircuitTrace(x, y, side) {
         const startHex = findClosestHex(x, y);
         if (!startHex) return;
@@ -1116,42 +1413,116 @@
         return traceObj;
       }
 
-      function triggerTriangulation(x, y) {
-        sfxTriangulationSweep();
-        const corners = [
-          { x: 0, y: 0 },
-          { x: width, y: 0 },
-          { x: width, y: height },
-          { x: 0, y: height },
-        ];
-        const beams = corners.map((c) => {
-          const dx = x - c.x;
-          const dy = y - c.y;
-          const len = Math.hypot(dx, dy) || 1;
-          return {
-            sx: c.x,
-            sy: c.y,
-            dx: dx / len,
-            dy: dy / len,
-            len,
-          };
-        });
+      function applyDataSiphon(now) {
+        const centerHex = findClosestHex(pointer.x, pointer.y);
+        if (!centerHex) return;
 
-        triangulations.push({
-          x,
-          y,
-          start: performance.now(),
-          arriveMs: 380,
-          impacted: false,
-          beams,
-        });
+        // Find the single focused triangle directly under the cursor
+        let focusTri = centerHex.tris[0];
+        let bestDist = Infinity;
+        for (let j = 0; j < 6; j++) {
+          const t = centerHex.tris[j];
+          const d = Math.hypot(t.mx - pointer.x, t.my - pointer.y);
+          if (d < bestDist) {
+            bestDist = d;
+            focusTri = t;
+          }
+        }
+        if (!focusTri) return;
+
+        const elapsed = Math.max(0, now - interaction.holdStart);
+        const progress = Math.min(1, elapsed / 850);
+        const step = Math.floor(progress * 6);
+
+        if (step > lastUploadSoundStep && step <= 6) {
+          lastUploadSoundStep = step;
+          sfxUploadStep(step);
+        }
+
+        // Collect only the 3 edge-sharing neighbor triangles around focusTri (centroid dist ~0.577*R)
+        const adjDistSq = (config.hexRadius * 0.72) * (config.hexRadius * 0.72);
+        const adjTris = [];
+        for (let i = 0; i < triangles.length; i++) {
+          const t = triangles[i];
+          if (t === focusTri || t.isSubdivided) continue;
+          const dx = t.mx - focusTri.mx;
+          const dy = t.my - focusTri.my;
+          if (dx * dx + dy * dy <= adjDistSq) {
+            adjTris.push(t);
+          }
+        }
+
+        // Repeating 220ms inward siphon: 3 adjacent triangles -> focusTri
+        const cycle = (elapsed % 220) / 220;
+        if (cycle < 0.65) {
+          const v1 = 0.72 + progress * 0.28;
+          for (let i = 0; i < adjTris.length; i++) {
+            const t = adjTris[i];
+            t.triggerAt = now;
+            t.target = Math.max(t.target, v1);
+          }
+        }
+        if (cycle >= 0.4) {
+          const v0 = 0.88 + progress * 0.12;
+          focusTri.triggerAt = now;
+          focusTri.target = Math.max(focusTri.target, v0);
+        }
+      }
+
+      function applyDataSiphon2Ring(now) {
+        const centerHex = findClosestHex(pointer.x, pointer.y);
+        if (!centerHex) return;
+
+        const elapsed = Math.max(0, now - interaction.holdStart);
+        const progress = Math.min(1, elapsed / 850);
+        const step = Math.floor(progress * 6);
+
+        if (step > lastUploadSoundStep && step <= 6) {
+          lastUploadSoundStep = step;
+          sfxUploadStep(step);
+        }
+
+        const visited = new Set([centerHex.id]);
+        const ring1 = [];
+        const ring2 = [];
+        for (let i = 0; i < centerHex.neighbors.length; i++) {
+          const nb = centerHex.neighbors[i];
+          if (!visited.has(nb.id)) {
+            visited.add(nb.id);
+            ring1.push(nb);
+          }
+        }
+        for (let i = 0; i < ring1.length; i++) {
+          const hex = ring1[i];
+          for (let j = 0; j < hex.neighbors.length; j++) {
+            const nb = hex.neighbors[j];
+            if (!visited.has(nb.id)) {
+              visited.add(nb.id);
+              ring2.push(nb);
+            }
+          }
+        }
+
+        // Repeating 320ms inward siphon: Ring 2 -> Ring 1 -> Center
+        const cycle = (elapsed % 320) / 320;
+        if (cycle < 0.45) {
+          const v2 = 0.52 + progress * 0.28;
+          for (let i = 0; i < ring2.length; i++) activateHex(ring2[i], now, v2, 0, true);
+        }
+        if (cycle >= 0.25 && cycle < 0.75) {
+          const v1 = 0.75 + progress * 0.25;
+          for (let i = 0; i < ring1.length; i++) activateHex(ring1[i], now, v1, 0, true);
+        }
+        if (cycle >= 0.52) {
+          activateHex(centerHex, now, 0.85 + progress * 0.15, 0, true);
+        }
       }
 
       function applyUploadWheel(now) {
         const hex = findClosestHex(pointer.x, pointer.y);
         if (!hex) return;
 
-        const progress = Math.min(1, (now - interaction.holdStart) / 850);
+        const progress = Math.min(1, Math.max(0, now - interaction.holdStart) / 850);
         const exactSteps = progress * 6;
         const fullSteps = Math.floor(exactSteps);
         const partial = exactSteps - fullSteps;
@@ -1161,7 +1532,6 @@
           sfxUploadStep(fullSteps);
         }
 
-        // 6-step clockwise Watch Dogs 1 hack progress wheel on the hovered hexagon only
         for (let j = 0; j < 6; j++) {
           hex.tris[j].target = 0;
           if (j < fullSteps) {
@@ -1174,12 +1544,96 @@
         }
       }
 
+      function applyRadarBrush(now) {
+        const elapsed = Math.max(0, now - interaction.holdStart);
+        const progress = Math.min(1, elapsed / 850);
+        const step = Math.floor(progress * 6);
+
+        if (step > lastUploadSoundStep && step <= 6) {
+          lastUploadSoundStep = step;
+          sfxUploadStep(step);
+        }
+
+        const theta = elapsed * 0.0055;
+        const dx = Math.cos(theta);
+        const dy = Math.sin(theta);
+        const R = config.hexRadius;
+        const maxR = R * 1.65;
+        const halfW = R * 0.28;
+
+        for (let i = 0; i < triangles.length; i++) {
+          const t = triangles[i];
+          if (t.isSubdivided) continue;
+          const vx = t.mx - pointer.x;
+          const vy = t.my - pointer.y;
+          const dist = Math.hypot(vx, vy);
+          if (dist > maxR) continue;
+          const perp = Math.abs(vx * -dy + vy * dx);
+          if (perp <= halfW) {
+            const intensity = Math.max(0.35, (1 - dist / (maxR * 1.15)) * (0.8 + progress * 0.2));
+            t.triggerAt = now;
+            t.target = Math.max(t.target, intensity);
+            t.value = Math.max(t.value, intensity * 0.75);
+          }
+        }
+      }
+
+      function applyPerimeterLockdown(now) {
+        const centerHex = findClosestHex(pointer.x, pointer.y);
+        if (!centerHex) return;
+
+        const elapsed = Math.max(0, now - interaction.holdStart);
+        const progress = Math.min(1, elapsed / 850);
+        const step = Math.floor(progress * 6);
+
+        if (step > lastUploadSoundStep && step <= 6) {
+          lastUploadSoundStep = step;
+          sfxUploadStep(step);
+        }
+
+        const visited = new Set([centerHex.id]);
+        const ring1 = [];
+        const ring2 = [];
+        for (let i = 0; i < centerHex.neighbors.length; i++) {
+          const nb = centerHex.neighbors[i];
+          if (!visited.has(nb.id)) {
+            visited.add(nb.id);
+            ring1.push(nb);
+          }
+        }
+        for (let i = 0; i < ring1.length; i++) {
+          const hex = ring1[i];
+          for (let j = 0; j < hex.neighbors.length; j++) {
+            const nb = hex.neighbors[j];
+            if (!visited.has(nb.id)) {
+              visited.add(nb.id);
+              ring2.push(nb);
+            }
+          }
+        }
+
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 0.015);
+        const borderVal = pulse * (0.65 + progress * 0.35);
+        for (let i = 0; i < ring2.length; i++) {
+          activateHex(ring2[i], now, borderVal, 0, true);
+        }
+        activateHex(centerHex, now, 0.35 + progress * 0.45, 0, true);
+      }
+
       function paintArea(x, y) {
         const hex = findClosestHex(x, y);
         if (!hex) return;
+        let bestTri = hex.tris[0];
+        let bestDist = Infinity;
         for (let j = 0; j < 6; j++) {
-          hex.tris[j].paintTarget = 1;
+          const tri = hex.tris[j];
+          const d = Math.hypot(tri.mx - x, tri.my - y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTri = tri;
+          }
         }
+        if (bestTri) bestTri.paintTarget = 0.28;
       }
 
       function clearPaintedArea() {
@@ -1201,7 +1655,7 @@
       }
 
       function strokeEdgePass(edgeList, lineW, getInv, skipEdge) {
-        if (edgeList.length === 0) return;
+        if (edgeList.length === 0 || lineW <= 0) return;
         ctx.lineWidth = lineW;
 
         // Quantize inverted/active edges into 17 buckets so thousands of edges draw in <= 17 batched stroke() calls
@@ -1256,7 +1710,11 @@
 
         if (interaction.isHolding) {
           paintArea(pointer.x, pointer.y);
-          applyUploadWheel(now);
+          if (config.holdAnimMode === "wheel") applyUploadWheel(now);
+          else if (config.holdAnimMode === "siphon") applyDataSiphon(now);
+          else if (config.holdAnimMode === "radar") applyRadarBrush(now);
+          else if (config.holdAnimMode === "perimeter") applyPerimeterLockdown(now);
+          else applyDataSiphon2Ring(now);
         } else {
           handleHover(now);
         }
@@ -1404,42 +1862,99 @@
           }
         }
 
-        // Process Surveillance Triangulation (Corner Lock-On)
-        const beamHalfW = config.hexRadius * 0.72;
-        const beamTrailLen = config.hexRadius * 3.4;
-        for (let t = triangulations.length - 1; t >= 0; t--) {
-          const triObj = triangulations[t];
-          const elapsed = now - triObj.start;
-          const progress = Math.min(1, elapsed / triObj.arriveMs);
+        // Process Unified Double-Click Orbital Ring Chase (2 opposite nodes racing 1.5 turns)
+        for (let c = orbitalChases.length - 1; c >= 0; c--) {
+          const chase = orbitalChases[c];
+          const elapsed = Math.max(0, now - chase.start);
+          if (elapsed > chase.duration) {
+            orbitalChases.splice(c, 1);
+            continue;
+          }
+          const p = elapsed / chase.duration;
+          const len = chase.ring.length;
+          if (len === 0) {
+            orbitalChases.splice(c, 1);
+            continue;
+          }
+          const step = Math.floor(p * 9);
+          const headA = ((step % len) + len) % len;
+          const headB = ((step + Math.floor(len / 2)) % len + len) % len;
+          const trailA = (headA - 1 + len) % len;
+          const trailB = (headB - 1 + len) % len;
 
-          for (let b = 0; b < triObj.beams.length; b++) {
-            const beam = triObj.beams[b];
-            const headDist = progress * beam.len;
-            const tailDist = Math.max(0, headDist - beamTrailLen);
+          activateHex(chase.centerHex, now, 0.45 * (1 - p * 0.5), 0, true);
+          activateHex(chase.ring[headA], now, 1, 0, true);
+          activateHex(chase.ring[headB], now, 1, 0, true);
+          activateHex(chase.ring[trailA], now, 0.55, 0, true);
+          activateHex(chase.ring[trailB], now, 0.55, 0, true);
+        }
 
-            for (let i = 0; i < hexagons.length; i++) {
-              const hex = hexagons[i];
-              const vx = hex.cx - beam.sx;
-              const vy = hex.cy - beam.sy;
-              const proj = vx * beam.dx + vy * beam.dy;
-
-              if (proj >= tailDist - config.hexRadius * 0.5 && proj <= headDist + config.hexRadius * 0.5) {
-                const perp = Math.abs(vx * -beam.dy + vy * beam.dx);
-                if (perp <= beamHalfW) {
-                  const alongFade = Math.max(0.45, 1 - (headDist - proj) / beamTrailLen);
-                  activateHex(hex, now, alongFade, 0, true);
-                }
+        // Process Unified Double-Click Local Hex Strobe (3 rapid odd/even checkerboard ticks)
+        for (let s = hexStrobes.length - 1; s >= 0; s--) {
+          const strobe = hexStrobes[s];
+          const elapsed = Math.max(0, now - strobe.start);
+          if (elapsed > strobe.duration) {
+            hexStrobes.splice(s, 1);
+            continue;
+          }
+          const tick = Math.min(2, Math.floor((elapsed / strobe.duration) * 3));
+          const parity = tick & 1;
+          const applyParity = (hex, intensity) => {
+            for (let j = 0; j < 6; j++) {
+              if ((j & 1) === parity) {
+                const tri = hex.tris[j];
+                tri.triggerAt = now;
+                tri.target = Math.max(tri.target, intensity);
               }
             }
-          }
+          };
+          applyParity(strobe.centerHex, 1.0);
+          for (let i = 0; i < strobe.ring1.length; i++) applyParity(strobe.ring1[i], 0.82);
+          for (let i = 0; i < strobe.ring2.length; i++) applyParity(strobe.ring2[i], 0.52);
+        }
 
-          if (progress >= 1 && !triObj.impacted) {
-            triObj.impacted = true;
-            const lockHex = findClosestHex(triObj.x, triObj.y);
-            if (lockHex) activateHex(lockHex, now, 1, 0, true);
-            sfxTriangulationLock();
-            triggerPulse(triObj.x, triObj.y, "both");
-            triangulations.splice(t, 1);
+        // Process Unified Double-Click ctOS Breach Implosion (Ring 2 -> Ring 1 -> Center -> Pop)
+        for (let b = breachImplosions.length - 1; b >= 0; b--) {
+          const imp = breachImplosions[b];
+          const elapsed = Math.max(0, now - imp.start);
+          if (elapsed > imp.duration) {
+            breachImplosions.splice(b, 1);
+            continue;
+          }
+          if (elapsed < 180) {
+            if (elapsed <= 75) {
+              for (let i = 0; i < imp.ring2.length; i++) activateHex(imp.ring2[i], now, 0.55, 0, true);
+            }
+            if (elapsed >= 55 && elapsed <= 135) {
+              for (let i = 0; i < imp.ring1.length; i++) activateHex(imp.ring1[i], now, 0.78, 0, true);
+            }
+            if (elapsed >= 115) {
+              activateHex(imp.centerHex, now, 0.95, 0, true);
+            }
+          } else {
+            const popFade = Math.max(0.25, 1 - (elapsed - 180) / 180);
+            activateHex(imp.centerHex, now, popFade, 0, true);
+            for (let i = 0; i < imp.ring1.length; i++) activateHex(imp.ring1[i], now, 0.85 * popFade, 0, true);
+          }
+        }
+
+        // Process Unified Double-Click ctOS Diamond Cross-Burst (4 arms out + sharp center flash)
+        for (let d = diamondCrosses.length - 1; d >= 0; d--) {
+          const dc = diamondCrosses[d];
+          const elapsed = Math.max(0, now - dc.start);
+          if (elapsed > dc.duration) {
+            diamondCrosses.splice(d, 1);
+            continue;
+          }
+          for (let i = 0; i < dc.armNodes.length; i++) {
+            const n = dc.armNodes[i];
+            if (elapsed >= n.delay && elapsed <= n.delay + 140) {
+              activateHex(n.hex, now, n.intensity, 0, true);
+            }
+          }
+          if (elapsed >= 165 && elapsed <= 325) {
+            const flash = 1 - (elapsed - 165) / 160;
+            activateHex(dc.centerHex, now, Math.max(0.35, flash), 0, true);
           }
         }
 
@@ -1478,6 +1993,38 @@
                   }
                 }
               }
+            }
+          }
+        }
+
+        // Process Unified Single-Click EMP Node Burst (jagged 2-ring digital hard-cuts)
+        for (let b = empBursts.length - 1; b >= 0; b--) {
+          const burst = empBursts[b];
+          if (now > burst.until) {
+            empBursts.splice(b, 1);
+            continue;
+          }
+          for (let i = 0; i < burst.tris.length; i++) {
+            const item = burst.tris[i];
+            if (now < item.holdUntil) {
+              item.tri.triggerAt = now;
+              item.tri.target = Math.max(item.tri.target, item.intensity);
+            }
+          }
+        }
+
+        // Process Unified Single-Click Hexagon Spiral Relay (clockwise 0->5, cascading 3 rings)
+        for (let r = spiralRelays.length - 1; r >= 0; r--) {
+          const relay = spiralRelays[r];
+          if (now > relay.until) {
+            spiralRelays.splice(r, 1);
+            continue;
+          }
+          for (let i = 0; i < relay.nodes.length; i++) {
+            const n = relay.nodes[i];
+            if (now >= n.startAt && now <= n.endAt) {
+              n.tri.triggerAt = now;
+              n.tri.target = Math.max(n.tri.target, n.intensity);
             }
           }
         }
@@ -1707,7 +2254,7 @@
 
         // Pass 2 & 2b: Stroke each unique edge ONCE for razor-sharp, smooth lines
         strokeEdgePass(edges, config.lineWidth, (t) => t.inverted, (t0, t1) => t0.isSubdivided && (!t1 || t1.isSubdivided));
-        strokeEdgePass(subEdges, Math.max(0.75, Math.min(1.15, config.lineWidth * 0.35)), (t) => t.parent.inverted);
+        strokeEdgePass(subEdges, config.lineWidth <= 0 ? 0 : Math.max(0.75, Math.min(1.15, config.lineWidth * 0.35)), (t) => t.parent.inverted);
 
         if (isPaused) {
           rafId = null;
@@ -1849,7 +2396,6 @@
         interaction.downX = x;
         interaction.downY = y;
 
-        const traceSide = (e.button === 2 || e.altKey) ? "right" : "left";
         const sameBtn = interaction.lastClickButton === e.button;
         const withinChain = now - interaction.lastClickTime < 340;
         interaction.clickStreak = (sameBtn && withinChain) ? (interaction.clickStreak || 1) + 1 : 1;
@@ -1863,9 +2409,9 @@
           return;
         } else if (interaction.clickStreak === 2) {
           traces = [];
-          triggerTriangulation(x, y);
+          triggerDoubleClick(x, y);
         } else {
-          triggerCircuitTrace(x, y, traceSide);
+          triggerSingleClick(x, y);
         }
 
         clearTimeout(interaction.holdTimer);
@@ -1922,15 +2468,13 @@
         interaction.button = -1;
 
         if (wasHolding) {
-          clearPaintedArea();
-          lastUploadSoundStep = -1;
           if (holdElapsed >= 850) {
-            // Node Compromised shockwave + dual circuit traces
+            // Fast radial siphon discharge burst
             sfxUploadComplete();
             triggerPulse(pointer.x, pointer.y, "both");
-            triggerCircuitTrace(pointer.x, pointer.y, "left");
-            triggerCircuitTrace(pointer.x, pointer.y, "right");
           }
+          clearPaintedArea();
+          lastUploadSoundStep = -1;
         }
       }
 
@@ -1982,6 +2526,9 @@
         matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
         matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
         matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
+        clickAnimMode:    { id: "optClickAnim", type: "select", storage: "ctos_click_anim" },
+        dblClickAnimMode: { id: "optDblClickAnim", type: "select", storage: "ctos_dblclick_anim" },
+        holdAnimMode:     { id: "optHoldAnim", type: "select", storage: "ctos_hold_anim" },
         customText:       { id: "optText", type: "text", storage: "ctos_mesh_text", onChange: updateTextMask },
         textFont:         { id: "optTextFont", type: "select", storage: "ctos_mesh_font", onChange: (v) => (document.fonts && document.fonts.load ? document.fonts.load(`900 ${config.textSize}px ${v}`).then(() => updateTextMask()) : updateTextMask()) },
         textPos:          { id: "optTextPos", type: "select", storage: "ctos_mesh_pos", onChange: updateTextMask },
@@ -2081,12 +2628,10 @@
           controlsEl.classList.toggle("visible");
         } else if (e.key === " " || e.key === "Enter" || k === "1") {
           e.preventDefault();
-          triggerCircuitTrace(ax, ay, "left");
-        } else if (k === "c" || k === "2") {
-          triggerCircuitTrace(ax, ay, "right");
+          triggerSingleClick(ax, ay);
         } else if (k === "t" || k === "3") {
           traces = [];
-          triggerTriangulation(ax, ay);
+          triggerDoubleClick(ax, ay);
         } else if (k === "i") {
           triggerInvertWave(ax, ay);
         } else if (k === "h" && !e.repeat) {
