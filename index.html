@@ -191,6 +191,15 @@
         <option value="hexagon">Hexagon Focus</option>
       </select>
     </div>
+    <div class="ctrl-row">
+      <label><span>Theme Preset</span></label>
+      <select id="optThemePreset">
+        <option value="classic" selected>ctOS Classic B&amp;W</option>
+        <option value="dedsec">DedSec Matrix Green</option>
+        <option value="blume">Blume Crimson</option>
+        <option value="cyan">Chicago Cyan</option>
+      </select>
+    </div>
     <div class="color-grid">
       <div class="color-item"><span>1st Primary</span><input type="color" id="optP1" value="#ffffff" /></div>
       <div class="color-item"><span>2nd Primary</span><input type="color" id="optP2" value="#000000" /></div>
@@ -220,6 +229,10 @@
     <div class="ctrl-row checkbox">
       <input type="checkbox" id="optFiberScan" />
       <label for="optFiberScan" style="margin:0;cursor:pointer;">Diagonal Scan Wave</label>
+    </div>
+    <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optBootOnWake" checked />
+      <label for="optBootOnWake" style="margin:0;cursor:pointer;">Boot Sweep on Wake/Unlock</label>
     </div>
     <div class="ctrl-row checkbox">
       <input type="checkbox" id="optAutoDayNight" />
@@ -379,6 +392,8 @@
         hubCount: localStorage.getItem("ctos_hub_count") !== null ? Number(localStorage.getItem("ctos_hub_count")) : 5,
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
         fiberScan: localStorage.getItem("ctos_fiber_scan") === "true",
+        bootOnWake: localStorage.getItem("ctos_boot_wake") !== "false",
+        themePreset: localStorage.getItem("ctos_theme_preset") || "classic",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
         autoDayNight: localStorage.getItem("ctos_auto_day_night") === "true",
@@ -2845,11 +2860,24 @@
 
       // Controls panel toggle & declarative settings bindings
       const controlsEl = document.getElementById("controls");
+      const THEME_PRESETS = {
+        classic: { primary1: "#ffffff", primary2: "#000000", secondary1: "#ffffff", secondary2: "#000000" },
+        dedsec:  { primary1: "#090f0c", primary2: "#00ff7f", secondary1: "#090f0c", secondary2: "#00cc66" },
+        blume:   { primary1: "#10080a", primary2: "#ff2a4b", secondary1: "#10080a", secondary2: "#d91432" },
+        cyan:    { primary1: "#070d14", primary2: "#00e5ff", secondary1: "#070d14", secondary2: "#0099cc" },
+      };
+
       const SETTINGS = {
         hexRadius:        { id: "optSize", valId: "valSize", type: "num", fmt: (v) => `${v}px`, onChange: buildMesh },
         lineWidth:        { id: "optLine", valId: "valLine", type: "num", fmt: (v) => `${v.toFixed(1)}px` },
         neighborRadius:   { id: "optRadius", valId: "valRadius", type: "num", fmt: String },
         hoverMode:        { id: "optHoverMode", type: "select", storage: "ctos_hover_mode" },
+        themePreset:      { id: "optThemePreset", type: "select", storage: "ctos_theme_preset", onChange: (v) => {
+          const p = THEME_PRESETS[v];
+          if (!p) return;
+          Object.entries(p).forEach(([k, col]) => applySetting(k, col, false));
+          document.body.style.backgroundColor = isInverted ? config.secondary2 : config.primary1;
+        } },
         primary1:         { id: "optP1", type: "color", def: "#ffffff", storage: "ctos_c_p1", onChange: syncPaletteRgb },
         primary2:         { id: "optP2", type: "color", def: "#000000", storage: "ctos_c_p2", onChange: syncPaletteRgb },
         secondary1:       { id: "optS1", type: "color", def: "#ffffff", storage: "ctos_c_s1", onChange: syncPaletteRgb },
@@ -2860,6 +2888,7 @@
         hubCount:         { id: "optHubCount", valId: "valHubCount", type: "num", fmt: String, storage: "ctos_hub_count", onChange: () => relocateNetworkHubs(performance.now()) },
         matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
         fiberScan:        { id: "optFiberScan", type: "bool", storage: "ctos_fiber_scan" },
+        bootOnWake:       { id: "optBootOnWake", type: "bool", storage: "ctos_boot_wake" },
         matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
         matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
         autoDayNight:     { id: "optAutoDayNight", type: "bool", storage: "ctos_auto_day_night", onChange: () => { nextDayNightCheckAt = 0; } },
@@ -3038,6 +3067,7 @@
           lastInputAt = now;
           nextHeartbeatAt = now + 1800;
           nextHubPacketAt = now + 3000;
+          if (config.bootOnWake) triggerBootSweep();
           if (rafId === null) {
             rafId = requestAnimationFrame(updateAndRender);
           }

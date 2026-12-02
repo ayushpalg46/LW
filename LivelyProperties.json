@@ -32,6 +32,17 @@
       "Hexagon Focus"
     ]
   },
+  "themePreset": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "ctOS Theme Preset",
+    "items": [
+      "ctOS Classic B&W",
+      "DedSec Matrix Green",
+      "Blume Crimson",
+      "Chicago Cyan"
+    ]
+  },
   "primary1": {
     "type": "color",
     "value": "#ffffff",
@@ -87,6 +98,11 @@
     "type": "checkbox",
     "value": false,
     "text": "Diagonal Scan Wave"
+  },
+  "bootOnWake": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Boot Sweep on Wake/Unlock"
   },
   "matrixDensity": {
     "type": "slider",
