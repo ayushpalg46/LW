@@ -860,18 +860,72 @@
 
         const sx = hub.hex.cx;
         const sy = hub.hex.cy;
-        const dist = Math.hypot(target.mx - sx, target.my - sy);
+        const dx = target.mx - sx;
+        const dy = target.my - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const curve = (Math.random() < 0.5 ? 1 : -1) * Math.min(70, dist * 0.14);
+
+        // Precompute inner sub-triangles (16x subdivision of each crossed mesh triangle) along the curved path
+        const subAtPoint = (t, px, py) => {
+          let x0 = t.x0, y0 = t.y0, x1 = t.x1, y1 = t.y1, x2 = t.x2, y2 = t.y2;
+          for (let d = 0; d < 2; d++) {
+            const m01x = (x0 + x1) * 0.5, m01y = (y0 + y1) * 0.5;
+            const m12x = (x1 + x2) * 0.5, m12y = (y1 + y2) * 0.5;
+            const m20x = (x2 + x0) * 0.5, m20y = (y2 + y0) * 0.5;
+            const cands = [
+              [x0, y0, m01x, m01y, m20x, m20y],
+              [m01x, m01y, x1, y1, m12x, m12y],
+              [m20x, m20y, m12x, m12y, x2, y2],
+              [m01x, m01y, m12x, m12y, m20x, m20y],
+            ];
+            let best = cands[0], bestD = Infinity;
+            for (let c = 0; c < 4; c++) {
+              const q = cands[c];
+              const qx = (q[0] + q[2] + q[4]) / 3 - px;
+              const qy = (q[1] + q[3] + q[5]) / 3 - py;
+              const qd = qx * qx + qy * qy;
+              if (qd < bestD) { bestD = qd; best = q; }
+            }
+            [x0, y0, x1, y1, x2, y2] = best;
+          }
+          return { parent: t, x0, y0, x1, y1, x2, y2, mx: (x0 + x1 + x2) / 3, my: (y0 + y1 + y2) / 3 };
+        };
+
+        const pathSubs = [];
+        const seenKeys = new Set();
+        const samples = Math.max(12, Math.ceil(dist / Math.max(6, config.hexRadius * 0.16)));
+        for (let s = 0; s <= samples; s++) {
+          const tp = s / samples;
+          const px = sx + dx * tp + nx * Math.sin(tp * Math.PI) * curve;
+          const py = sy + dy * tp + ny * Math.sin(tp * Math.PI) * curve;
+          let best = null;
+          let bestD = Infinity;
+          for (let i = 0; i < triangles.length; i++) {
+            const t = triangles[i];
+            if (t.isSubdivided) continue;
+            const d = (t.mx - px) * (t.mx - px) + (t.my - py) * (t.my - py);
+            if (d < bestD) { bestD = d; best = t; }
+          }
+          if (best) {
+            const sub = subAtPoint(best, px, py);
+            const key = `${Math.round(sub.mx)},${Math.round(sub.my)}`;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              pathSubs.push(sub);
+            }
+          }
+        }
+
         const speed = type === "attack" ? 0.22 : 0.24; // Slow & expressive (~220-240 px/s)
         siegeTrails.push({
           type,
-          sx,
-          sy,
-          tx: target.mx,
-          ty: target.my,
+          pathSubs,
+          headIdx: 0,
           target,
           start: now,
           duration: Math.max(450, dist / speed),
-          curve: (Math.random() < 0.5 ? 1 : -1) * Math.min(70, dist * 0.14),
         });
       }
 
@@ -2099,7 +2153,7 @@
 
           for (let s = siegeTrails.length - 1; s >= 0; s--) {
             const tr = siegeTrails[s];
-            const p = (now - tr.start) / tr.duration;
+            const p = Math.max(0, (now - tr.start) / tr.duration);
             if (p >= 1) {
               const t = tr.target;
               t._targeted = false;
@@ -2122,6 +2176,8 @@
                 if (dx * dx + dy * dy <= chipSq) applyImpact(st);
               }
               siegeTrails.splice(s, 1);
+            } else if (tr.pathSubs.length > 0) {
+              tr.headIdx = Math.min(tr.pathSubs.length - 1, Math.floor(p * tr.pathSubs.length));
             }
           }
 
@@ -2703,48 +2759,38 @@
           ctx.restore();
         }
 
+        // Pass 1c: Fill active siege sub-triangles inside mesh triangles
+        if (config.textSiege && siegeTrails.length > 0) {
+          const tailLen = 7;
+          ctx.lineWidth = Math.min(0.55, Math.max(0.35, config.lineWidth * 0.18));
+          for (let s = 0; s < siegeTrails.length; s++) {
+            const tr = siegeTrails[s];
+            const peak = tr.type === "attack" ? 0.95 : 0.72;
+            for (let k = tailLen - 1; k >= 0; k--) {
+              const idx = tr.headIdx - k;
+              if (idx < 0 || idx >= tr.pathSubs.length) continue;
+              const sub = tr.pathSubs[idx];
+              const intensity = Math.max(sub.parent._active, peak * (1 - k / tailLen));
+              const inv = sub.parent.inverted;
+              const effectiveDark = intensity * (1 - inv) + (1 - intensity) * inv;
+              ctx.fillStyle = lerpRgbStr(rgbP1, rgbS2, effectiveDark);
+              ctx.beginPath();
+              ctx.moveTo(sub.x0, sub.y0);
+              ctx.lineTo(sub.x1, sub.y1);
+              ctx.lineTo(sub.x2, sub.y2);
+              ctx.closePath();
+              ctx.fill();
+              if (config.lineWidth > 0) {
+                ctx.strokeStyle = inv > 0.5 ? config.secondary1 : config.primary2;
+                ctx.stroke();
+              }
+            }
+          }
+        }
+
         // Pass 2 & 2b: Stroke each unique edge ONCE for razor-sharp, smooth lines
         strokeEdgePass(edges, config.lineWidth, (t) => t.inverted, (t0, t1) => t0.isSubdivided && (!t1 || t1.isSubdivided));
         strokeEdgePass(subEdges, config.lineWidth <= 0 ? 0 : Math.min(0.55, Math.max(0.35, config.lineWidth * 0.18)), (t) => t.parent.inverted);
-
-        // Pass 3: Expressive Sub-Triangle Siege Trails (Hub Attack vs Repair)
-        if (config.textSiege && siegeTrails.length > 0) {
-          ctx.save();
-          const baseSize = Math.max(4, config.hexRadius * 0.11);
-          for (let s = 0; s < siegeTrails.length; s++) {
-            const tr = siegeTrails[s];
-            const p = Math.min(1, Math.max(0, (now - tr.start) / tr.duration));
-            const dx = tr.tx - tr.sx;
-            const dy = tr.ty - tr.sy;
-            const len = Math.hypot(dx, dy) || 1;
-            const nx = -dy / len;
-            const ny = dx / len;
-            const ang = Math.atan2(dy, dx);
-
-            const col = tr.type === "attack"
-              ? (isInverted ? "255, 80, 95" : "210, 30, 45")
-              : (isInverted ? "120, 235, 255" : "0, 145, 210");
-
-            // Draw 7 fading sub-triangle trail packets along the curved path
-            for (let k = 6; k >= 0; k--) {
-              const tp = Math.max(0, p - k * 0.028);
-              const arc = Math.sin(tp * Math.PI) * tr.curve;
-              const px = tr.sx + dx * tp + nx * arc;
-              const py = tr.sy + dy * tp + ny * arc;
-              const alpha = (1 - k / 7) * 0.92;
-              const r = baseSize * (1 - k * 0.09);
-
-              ctx.fillStyle = `rgba(${col},${alpha})`;
-              ctx.beginPath();
-              ctx.moveTo(px + Math.cos(ang) * r * 1.3, py + Math.sin(ang) * r * 1.3);
-              ctx.lineTo(px + Math.cos(ang + 2.35) * r, py + Math.sin(ang + 2.35) * r);
-              ctx.lineTo(px + Math.cos(ang - 2.35) * r, py + Math.sin(ang - 2.35) * r);
-              ctx.closePath();
-              ctx.fill();
-            }
-          }
-          ctx.restore();
-        }
 
         if (isPaused) {
           rafId = null;
