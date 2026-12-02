@@ -310,6 +310,39 @@
       <label><span>Text Anim Speed</span><span id="valTextAnimSpeed">1.0x</span></label>
       <input type="range" id="optTextAnimSpeed" min="0.4" max="3.0" step="0.1" value="1.0" />
     </div>
+    <div class="ctrl-row">
+      <label><span>Image Mode</span></label>
+      <select id="optImgMode">
+        <option value="off" selected>Off</option>
+        <option value="mesh">Mesh Logo (Triangles)</option>
+        <option value="bg">Background Watermark</option>
+        <option value="both">Both (BG + Mesh Logo)</option>
+      </select>
+    </div>
+    <div class="ctrl-row" style="display:flex;gap:6px;align-items:center;">
+      <input type="file" id="optImgFile" accept="image/*" style="flex:1;font-size:10px;" />
+      <button id="btnClearImg" style="padding:4px 8px;border:1.5px solid #000;background:#fff;font-family:inherit;font-size:10px;font-weight:700;cursor:pointer;">Clear</button>
+    </div>
+    <div class="ctrl-row" style="display:flex;gap:8px;">
+      <div style="flex:1;">
+        <label><span>Img Pos</span></label>
+        <select id="optImgPos">
+          <option value="center" selected>Center</option>
+          <option value="bottom-left">Bottom Left</option>
+          <option value="bottom-right">Bottom Right</option>
+          <option value="top-left">Top Left</option>
+          <option value="top-right">Top Right</option>
+        </select>
+      </div>
+      <div style="flex:1;">
+        <label><span>Logo Size</span><span id="valImgSize">260px</span></label>
+        <input type="range" id="optImgSize" min="80" max="600" step="4" value="260" />
+      </div>
+    </div>
+    <div class="ctrl-row">
+      <label><span>BG Opacity</span><span id="valImgOpacity">20%</span></label>
+      <input type="range" id="optImgOpacity" min="5" max="60" step="1" value="20" />
+    </div>
     <div class="ctrl-actions">
       <button id="btnPulse">Pulse</button>
       <button id="btnInvert">Invert</button>
@@ -361,6 +394,11 @@
         textAnimMode: localStorage.getItem("ctos_text_anim") || "sweep",
         textAnimInterval: Number(localStorage.getItem("ctos_text_interval")) || 6,
         textAnimSpeed: Number(localStorage.getItem("ctos_text_anim_speed")) || 1.0,
+        imgMode: localStorage.getItem("ctos_img_mode") || "off",
+        imgPos: localStorage.getItem("ctos_img_pos") || "center",
+        imgSize: Number(localStorage.getItem("ctos_img_size")) || 260,
+        imgOpacity: Number(localStorage.getItem("ctos_img_opacity")) || 20,
+        imgSrc: localStorage.getItem("ctos_img_data") || "",
       };
 
       let matrixStreams = [];
@@ -919,12 +957,73 @@
 
       const textMaskCanvas = document.createElement("canvas");
       const textMaskCtx = textMaskCanvas.getContext("2d", { willReadFrequently: true });
+      const stencilCanvas = document.createElement("canvas");
+      const stencilCtx = stencilCanvas.getContext("2d", { willReadFrequently: true });
+      const meshImg = new Image();
+      let meshImgLoaded = false;
+
+      function buildStencilCanvas() {
+        if (!meshImgLoaded || !meshImg.naturalWidth || !meshImg.naturalHeight) return;
+        const maxDim = 256;
+        const scale = Math.min(1, maxDim / Math.max(meshImg.naturalWidth, meshImg.naturalHeight));
+        const sw = Math.max(1, Math.round(meshImg.naturalWidth * scale));
+        const sh = Math.max(1, Math.round(meshImg.naturalHeight * scale));
+        stencilCanvas.width = sw;
+        stencilCanvas.height = sh;
+        stencilCtx.clearRect(0, 0, sw, sh);
+        stencilCtx.drawImage(meshImg, 0, 0, sw, sh);
+        const imgData = stencilCtx.getImageData(0, 0, sw, sh);
+        const px = imgData.data;
+
+        let hasAlpha = false;
+        for (let i = 3; i < px.length; i += 16) {
+          if (px[i] < 200) { hasAlpha = true; break; }
+        }
+        for (let i = 0; i < px.length; i += 4) {
+          if (hasAlpha) {
+            px[i] = 255; px[i + 1] = 255; px[i + 2] = 255;
+          } else {
+            const luma = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            const on = luma < 128;
+            px[i] = 255; px[i + 1] = 255; px[i + 2] = 255;
+            px[i + 3] = on ? 255 : 0;
+          }
+        }
+        stencilCtx.putImageData(imgData, 0, 0);
+      }
+
+      function loadMeshImage(src, saveStorage = true) {
+        config.imgSrc = src || "";
+        if (saveStorage) {
+          try {
+            if (config.imgSrc) localStorage.setItem("ctos_img_data", config.imgSrc);
+            else localStorage.removeItem("ctos_img_data");
+          } catch {}
+        }
+        if (!config.imgSrc) {
+          meshImgLoaded = false;
+          updateTextMask();
+          return;
+        }
+        meshImgLoaded = false;
+        meshImg.onload = () => {
+          meshImgLoaded = true;
+          buildStencilCanvas();
+          updateTextMask();
+        };
+        meshImg.onerror = () => {
+          meshImgLoaded = false;
+          updateTextMask();
+        };
+        meshImg.src = config.imgSrc;
+      }
 
       function updateTextMask() {
         subTris = [];
         subEdges = [];
         const text = (config.customText || "").trim();
-        if (!text || width <= 0 || height <= 0) {
+        const useMeshImg = (config.imgMode === "mesh" || config.imgMode === "both") && meshImgLoaded;
+        if ((!text && !useMeshImg) || width <= 0 || height <= 0) {
           for (let i = 0; i < triangles.length; i++) {
             triangles[i].isText = false;
             triangles[i].isSubdivided = false;
@@ -938,36 +1037,51 @@
         const h = textMaskCanvas.height;
 
         textMaskCtx.clearRect(0, 0, w, h);
-        textMaskCtx.fillStyle = "#ffffff";
-        textMaskCtx.font = `900 ${config.textSize}px ${config.textFont}`;
-        textMaskCtx.textBaseline = "middle";
+        if (text) {
+          textMaskCtx.fillStyle = "#ffffff";
+          textMaskCtx.font = `900 ${config.textSize}px ${config.textFont}`;
+          textMaskCtx.textBaseline = "middle";
 
-        const padX = Math.max(56, config.textSize * 0.35);
-        const padY = Math.max(64, config.textSize * 0.52);
-        const bottomLift = 36;
-        let tx = w * 0.5;
-        let ty = h * 0.5;
-        if (config.textPos === "center") {
-          textMaskCtx.textAlign = "center";
-        } else if (config.textPos === "bottom-left") {
-          textMaskCtx.textAlign = "left";
-          tx = padX;
-          ty = h - padY - bottomLift;
-        } else if (config.textPos === "bottom-right") {
-          textMaskCtx.textAlign = "right";
-          tx = w - padX;
-          ty = h - padY - bottomLift;
-        } else if (config.textPos === "top-left") {
-          textMaskCtx.textAlign = "left";
-          tx = padX;
-          ty = padY;
-        } else if (config.textPos === "top-right") {
-          textMaskCtx.textAlign = "right";
-          tx = w - padX;
-          ty = padY;
+          const padX = Math.max(56, config.textSize * 0.35);
+          const padY = Math.max(64, config.textSize * 0.52);
+          const bottomLift = 36;
+          let tx = w * 0.5;
+          let ty = h * 0.5;
+          if (config.textPos === "center") {
+            textMaskCtx.textAlign = "center";
+          } else if (config.textPos === "bottom-left") {
+            textMaskCtx.textAlign = "left";
+            tx = padX;
+            ty = h - padY - bottomLift;
+          } else if (config.textPos === "bottom-right") {
+            textMaskCtx.textAlign = "right";
+            tx = w - padX;
+            ty = h - padY - bottomLift;
+          } else if (config.textPos === "top-left") {
+            textMaskCtx.textAlign = "left";
+            tx = padX;
+            ty = padY;
+          } else if (config.textPos === "top-right") {
+            textMaskCtx.textAlign = "right";
+            tx = w - padX;
+            ty = padY;
+          }
+          textMaskCtx.fillText(text, tx, ty);
         }
 
-        textMaskCtx.fillText(text, tx, ty);
+        if (useMeshImg) {
+          const aspect = stencilCanvas.width / Math.max(1, stencilCanvas.height);
+          const dh = config.imgSize;
+          const dw = dh * aspect;
+          const pad = Math.max(48, dh * 0.16);
+          let ix = (w - dw) * 0.5;
+          let iy = (h - dh) * 0.5;
+          if (config.imgPos === "bottom-left") { ix = pad; iy = h - dh - pad - 24; }
+          else if (config.imgPos === "bottom-right") { ix = w - dw - pad; iy = h - dh - pad - 24; }
+          else if (config.imgPos === "top-left") { ix = pad; iy = pad; }
+          else if (config.imgPos === "top-right") { ix = w - dw - pad; iy = pad; }
+          textMaskCtx.drawImage(stencilCanvas, ix, iy, dw, dh);
+        }
         const data = textMaskCtx.getImageData(0, 0, w, h).data;
 
         const isHit = (px, py) => {
@@ -2456,6 +2570,20 @@
           ctx.fill();
         }
 
+        // Optional Background Watermark Image (under grid lines, auto-inverts with theme)
+        if ((config.imgMode === "bg" || config.imgMode === "both") && meshImgLoaded) {
+          const iw = meshImg.naturalWidth || 1;
+          const ih = meshImg.naturalHeight || 1;
+          const scale = Math.max(width / iw, height / ih);
+          const dw = iw * scale;
+          const dh = ih * scale;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.05, Math.min(0.6, config.imgOpacity / 100));
+          if (isInverted) ctx.filter = "invert(1)";
+          ctx.drawImage(meshImg, (width - dw) * 0.5, (height - dh) * 0.5, dw, dh);
+          ctx.restore();
+        }
+
         // Pass 2 & 2b: Stroke each unique edge ONCE for razor-sharp, smooth lines
         strokeEdgePass(edges, config.lineWidth, (t) => t.inverted, (t0, t1) => t0.isSubdivided && (!t1 || t1.isSubdivided));
         strokeEdgePass(subEdges, config.lineWidth <= 0 ? 0 : Math.min(0.55, Math.max(0.35, config.lineWidth * 0.18)), (t) => t.parent.inverted);
@@ -2743,6 +2871,10 @@
         textAnimMode:     { id: "optTextAnim", type: "select", storage: "ctos_text_anim", onChange: (v) => { textAnimState.active = v !== "off"; textAnimState.start = performance.now(); } },
         textAnimInterval: { id: "optTextInterval", valId: "valTextInterval", type: "num", fmt: (v) => `${v}s`, storage: "ctos_text_interval", onChange: (v) => { textAnimState.nextAt = performance.now() + v * 1000; } },
         textAnimSpeed:    { id: "optTextAnimSpeed", valId: "valTextAnimSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_text_anim_speed" },
+        imgMode:          { id: "optImgMode", type: "select", storage: "ctos_img_mode", onChange: updateTextMask },
+        imgPos:           { id: "optImgPos", type: "select", storage: "ctos_img_pos", onChange: updateTextMask },
+        imgSize:          { id: "optImgSize", valId: "valImgSize", type: "num", fmt: (v) => `${v}px`, storage: "ctos_img_size", onChange: updateTextMask },
+        imgOpacity:       { id: "optImgOpacity", valId: "valImgOpacity", type: "num", fmt: (v) => `${v}%`, storage: "ctos_img_opacity" },
       };
 
       function syncSettingUI(name) {
@@ -2755,6 +2887,10 @@
       }
 
       function applySetting(name, val, fromLively = false) {
+        if (name === "imgFile") {
+          loadMeshImage(val ? String(val).replace(/\\/g, "/") : "", false);
+          return;
+        }
         if (name === "btnPulse") {
           triggerPulse(width / 2, height / 2);
           return;
@@ -2913,7 +3049,24 @@
         updatePauseState();
       };
 
+      document.getElementById("optImgFile").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          loadMeshImage(String(reader.result || ""), true);
+          if (config.imgMode === "off") applySetting("imgMode", "both", false);
+        };
+        reader.readAsDataURL(file);
+      });
+
+      document.getElementById("btnClearImg").addEventListener("click", () => {
+        document.getElementById("optImgFile").value = "";
+        loadMeshImage("", true);
+      });
+
       // Initialize
+      if (config.imgSrc) loadMeshImage(config.imgSrc, false);
       resize();
       triggerBootSweep();
       rafId = requestAnimationFrame(updateAndRender);

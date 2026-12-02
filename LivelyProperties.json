@@ -207,6 +207,51 @@
     "value": 1.0,
     "text": "Text Anim Speed (x)"
   },
+  "imgMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Image Mode",
+    "items": [
+      "Off",
+      "Mesh Logo (Triangles)",
+      "Background Watermark",
+      "Both (BG + Mesh Logo)"
+    ]
+  },
+  "imgFile": {
+    "type": "filedialog",
+    "value": "",
+    "text": "Choose Image / Logo",
+    "filter": "Image Files|*.png;*.jpg;*.jpeg;*.webp;*.svg"
+  },
+  "imgPos": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Mesh Logo Position",
+    "items": [
+      "Center",
+      "Bottom Left",
+      "Bottom Right",
+      "Top Left",
+      "Top Right"
+    ]
+  },
+  "imgSize": {
+    "type": "slider",
+    "min": 80,
+    "max": 600,
+    "step": 4,
+    "value": 260,
+    "text": "Mesh Logo Size (px)"
+  },
+  "imgOpacity": {
+    "type": "slider",
+    "min": 5,
+    "max": 60,
+    "step": 1,
+    "value": 20,
+    "text": "Background Image Opacity (%)"
+  },
   "btnPulse": {
     "type": "button",
     "value": "Trigger Pulse",
