@@ -969,7 +969,7 @@
           const ix = Math.round(px);
           const iy = Math.round(py);
           if (ix < 0 || ix >= w || iy < 0 || iy >= h) return false;
-          return data[(iy * w + ix) * 4 + 3] > 90;
+          return data[(iy * w + ix) * 4 + 3] > 115;
         };
 
         // Check if any part of the base triangle touches the text (centroid, vertices, or edge midpoints)
@@ -983,14 +983,34 @@
           isHit((t.x2 + t.x0) * 0.5, (t.y2 + t.y0) * 0.5)
         );
 
+        const sampleCoverage = (x0, y0, x1, y1, x2, y2, mx, my) => {
+          let hits = isHit(mx, my) ? 1 : 0;
+          if (isHit((x0 + mx) * 0.5, (y0 + my) * 0.5)) hits++;
+          if (isHit((x1 + mx) * 0.5, (y1 + my) * 0.5)) hits++;
+          if (isHit((x2 + mx) * 0.5, (y2 + my) * 0.5)) hits++;
+          return hits;
+        };
+
         const splitTri = (parent, x0, y0, x1, y1, x2, y2, depth) => {
+          const mx = (x0 + x1 + x2) / 3;
+          const my = (y0 + y1 + y2) / 3;
+          if (depth === 1) {
+            // Adaptive border check: only subdivide 1 level deeper (64x) if straddling a letter edge
+            const h0 = isHit(x0, y0), h1 = isHit(x1, y1), h2 = isHit(x2, y2), hm = isHit(mx, my);
+            const hm01 = isHit((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+            const hm12 = isHit((x1 + x2) * 0.5, (y1 + y2) * 0.5);
+            const hm20 = isHit((x2 + x0) * 0.5, (y2 + y0) * 0.5);
+            const allSame = (h0 === h1 && h1 === h2 && h2 === hm && hm === hm01 && hm01 === hm12 && hm12 === hm20);
+            if (allSame) {
+              subTris.push({ parent, x0, y0, x1, y1, x2, y2, mx, my, isText: hm, _effectiveDark: 0 });
+              return;
+            }
+          }
           if (depth === 0) {
-            const mx = (x0 + x1 + x2) / 3;
-            const my = (y0 + y1 + y2) / 3;
             subTris.push({
               parent,
               x0, y0, x1, y1, x2, y2, mx, my,
-              isText: isHit(mx, my),
+              isText: sampleCoverage(x0, y0, x1, y1, x2, y2, mx, my) >= 2,
               _effectiveDark: 0,
             });
             return;
@@ -1009,8 +1029,8 @@
           tri.isText = false;
           if (touchesText(tri)) {
             tri.isSubdivided = true;
-            // 2 levels = 16x denser triangles only where the text is
-            splitTri(tri, tri.x0, tri.y0, tri.x1, tri.y1, tri.x2, tri.y2, 2);
+            // Up to 3 levels = 64x denser triangles along letter outlines
+            splitTri(tri, tri.x0, tri.y0, tri.x1, tri.y1, tri.x2, tri.y2, 3);
           } else {
             tri.isSubdivided = false;
           }
@@ -2430,7 +2450,7 @@
 
         // Pass 2 & 2b: Stroke each unique edge ONCE for razor-sharp, smooth lines
         strokeEdgePass(edges, config.lineWidth, (t) => t.inverted, (t0, t1) => t0.isSubdivided && (!t1 || t1.isSubdivided));
-        strokeEdgePass(subEdges, config.lineWidth <= 0 ? 0 : Math.max(0.75, Math.min(1.15, config.lineWidth * 0.35)), (t) => t.parent.inverted);
+        strokeEdgePass(subEdges, config.lineWidth <= 0 ? 0 : Math.min(0.55, Math.max(0.35, config.lineWidth * 0.18)), (t) => t.parent.inverted);
 
         if (isPaused) {
           rafId = null;
