@@ -216,6 +216,10 @@
       <label for="optMatrixRain" style="margin:0;cursor:pointer;">Matrix Falling Triangles</label>
     </div>
     <div class="ctrl-row checkbox">
+      <input type="checkbox" id="optFiberScan" />
+      <label for="optFiberScan" style="margin:0;cursor:pointer;">Diagonal Scan Wave</label>
+    </div>
+    <div class="ctrl-row checkbox">
       <input type="checkbox" id="optAutoDayNight" />
       <label for="optAutoDayNight" style="margin:0;cursor:pointer;">Auto Day/Night Invert (7PM–6AM)</label>
     </div>
@@ -339,6 +343,7 @@
         soundVolume: Number(localStorage.getItem("ctos_sound_vol")) || 220,
         hubCount: localStorage.getItem("ctos_hub_count") !== null ? Number(localStorage.getItem("ctos_hub_count")) : 5,
         matrixRain: localStorage.getItem("ctos_matrix_rain") !== "false",
+        fiberScan: localStorage.getItem("ctos_fiber_scan") === "true",
         matrixDensity: Number(localStorage.getItem("ctos_matrix_density")) || 10,
         matrixSpeed: Number(localStorage.getItem("ctos_matrix_speed")) || 1.2,
         autoDayNight: localStorage.getItem("ctos_auto_day_night") === "true",
@@ -1928,11 +1933,12 @@
           }
 
           // Periodic ctOS Sector Scanline (slow 1-triangle-thin screen sweep)
-          if (!sectorScan && now >= nextSectorScanAt) {
+          if (config.fiberScan && !sectorScan && now >= nextSectorScanAt) {
             const horizontal = Math.random() < 0.6;
             sectorScan = { start: now, duration: 2200, horizontal };
             nextSectorScanAt = now + 12000 + Math.random() * 6000;
           }
+          if (!config.fiberScan) sectorScan = null;
           if (sectorScan) {
             const p = (now - sectorScan.start) / sectorScan.duration;
             if (p > 1) {
@@ -2332,9 +2338,11 @@
           let fiberDrift = 0;
           let matrixVal = 0;
           if (!bootState.active) {
-            const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * 0.0012);
-            if (wave > 0.2) {
-              fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * 0.085;
+            if (config.fiberScan) {
+              const wave = Math.sin(tri.mx * 0.0042 + tri.my * 0.0032 - now * 0.0012);
+              if (wave > 0.2) {
+                fiberDrift = Math.pow((wave - 0.2) / 0.8, 1.5) * 0.085;
+              }
             }
             if (rainActive) {
               for (let s = 0; s < matrixStreams.length; s++) {
@@ -2721,6 +2729,7 @@
         soundVolume:      { id: "optSoundVol", valId: "valSoundVol", type: "num", fmt: (v) => `${v}%`, storage: "ctos_sound_vol", onChange: (v) => { if (masterGain) masterGain.gain.value = v / 100; } },
         hubCount:         { id: "optHubCount", valId: "valHubCount", type: "num", fmt: String, storage: "ctos_hub_count", onChange: () => relocateNetworkHubs(performance.now()) },
         matrixRain:       { id: "optMatrixRain", type: "bool", storage: "ctos_matrix_rain", onChange: syncMatrixStreams },
+        fiberScan:        { id: "optFiberScan", type: "bool", storage: "ctos_fiber_scan" },
         matrixDensity:    { id: "optMatrixDensity", valId: "valMatrixDensity", type: "num", fmt: String, storage: "ctos_matrix_density", onChange: syncMatrixStreams },
         matrixSpeed:      { id: "optMatrixSpeed", valId: "valMatrixSpeed", type: "num", fmt: (v) => `${v.toFixed(1)}x`, storage: "ctos_matrix_speed" },
         autoDayNight:     { id: "optAutoDayNight", type: "bool", storage: "ctos_auto_day_night", onChange: () => { nextDayNightCheckAt = 0; } },
